@@ -108,6 +108,13 @@ final class AVPlayerEngineTests: XCTestCase {
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         XCTAssertGreaterThan(engine.currentTime, 1, "playback never left the first frame")
+
+        // A request without the server's own token gets nothing.
+        var bare = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        bare.queryItems?.removeAll { $0.name == "t" }
+        let (body, response) = try await URLSession.shared.data(from: XCTUnwrap(bare.url))
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 403)
+        XCTAssertTrue(body.isEmpty)
     }
 
     func testAnExactSeekLandsOnItsTime() async throws {

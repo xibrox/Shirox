@@ -71,6 +71,51 @@ final class BackupModulesSectionTests: XCTestCase {
         XCTAssertTrue(ModuleManager.shared.modules.isEmpty, "Restore replaces the module list")
     }
 
+    private func module(_ name: String, scriptUrl: String, jsonUrl: String? = nil, script: String? = nil) throws -> ModuleDefinition {
+        var json: [String: Any] = ["sourceName": name, "version": "1", "type": "anime", "scriptUrl": scriptUrl]
+        json["jsonUrl"] = jsonUrl
+        json["scriptContent"] = script
+        return try JSONDecoder().decode(ModuleDefinition.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    func testARestoreThatCanFetchNothingKeepsTheInstalledModules() async throws {
+        let manager = ModuleManager.shared
+        for installed in manager.modules { manager.removeModule(installed) }
+        defer { for installed in manager.modules { manager.removeModule(installed) } }
+        // Nothing listens on port 1: as without a connection.
+        let link = "http://127.0.0.1:1/kept.json"
+        await manager.addModule(try module("Kept", scriptUrl: "https://example.com/kept.js", jsonUrl: link, script: "var a;"))
+        await manager.addModule(try module("Other", scriptUrl: "https://example.com/other.js", script: "var b;"))
+
+        let failed = await manager.restoreModules(jsonUrls: [link, "http://127.0.0.1:1/new.json"], activeId: nil)
+        XCTAssertEqual(manager.modules.map(\.sourceName), ["Kept", "Other"])
+        XCTAssertEqual(failed, ["http://127.0.0.1:1/new.json"])
+    }
+
+    /// An error page used to be saved as the script, over one that worked.
+    func testAnErrorPageIsNotTakenForAModulesScript() async throws {
+        let server = try await FixtureHTTPServer.start(requiredHeaders: [:])
+        defer { server.stop() }
+        let manager = ModuleManager.shared
+        for installed in manager.modules { manager.removeModule(installed) }
+        defer { for installed in manager.modules { manager.removeModule(installed) } }
+        let script = server.url("/m.js").absoluteString, link = server.url("/m.json")
+        // The new manifest is out, its script isn't yet.
+        server.routes["/m.json"] = (Data(#"{"sourceName":"M","version":"2","type":"anime","scriptUrl":"\#(script)"}"#.utf8), "application/json")
+        await manager.addModule(try module("M", scriptUrl: script, jsonUrl: link.absoluteString, script: "var works;"))
+
+        await manager.checkForUpdates()
+        XCTAssertEqual(manager.modules.first?.scriptContent, "var works;")
+        XCTAssertEqual(manager.modules.first?.version, "1", "so the next check tries again")
+        await manager.addModule(from: link)
+        XCTAssertNotNil(manager.errorMessage)
+
+        server.routes["/m.js"] = (Data("var newer;".utf8), "text/javascript")
+        await manager.checkForUpdates()
+        XCTAssertEqual(manager.modules.first?.scriptContent, "var newer;")
+        XCTAssertEqual(manager.modules.first?.version, "2")
+    }
+
     func testLastUsedModuleIdIsRestored() async throws {
         UserDefaults.standard.removeObject(forKey: "lastUsedModuleId")
         let payload = ModulesBackupPayload(modules: [],

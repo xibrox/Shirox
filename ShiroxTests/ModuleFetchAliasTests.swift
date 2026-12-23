@@ -42,6 +42,20 @@ final class ModuleFetchAliasTests: XCTestCase {
         }
     }
 
+    /// Modules run on the main thread, so a loop without an end froze the whole app.
+    func testAnEndlessScriptIsStoppedAndTheModuleStillWorks() async throws {
+        var endless = try module
+        endless.scriptContent = "function searchResults(k) { while (k === 'loop') {} return '[]'; }"
+        let runner = ModuleJSRunner()
+        try await runner.load(module: endless)
+        do {
+            _ = try await runner.search(keyword: "loop")
+            XCTFail("an endless search can't have an answer")
+        } catch {}
+        let results = try await runner.search(keyword: "x")
+        XCTAssertTrue(results.isEmpty)
+    }
+
     func testTheRunnersFetchDoesNotCallBackIntoTheModulesSoraFetch() async throws {
         let runner = ModuleJSRunner()
         try await runner.load(module: try module)

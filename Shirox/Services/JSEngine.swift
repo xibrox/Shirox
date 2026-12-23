@@ -590,9 +590,20 @@ extension JSContext {
 
     @MainActor static func forModule() -> JSContext {
         // Without the shared VM a context still works, it just brings its own heap again.
-        guard let moduleVM, let context = JSContext(virtualMachine: moduleVM) else { return JSContext() }
+        let context: JSContext = moduleVM.flatMap { JSContext(virtualMachine: $0) } ?? JSContext()
+        setTimeLimit?(JSContextGetGroup(context.jsGlobalContextRef), 10, nil, nil)
         return context
     }
+
+    /// Stops a script that runs this many seconds without a pause: modules run on the main thread,
+    /// so an endless loop in one froze the app. The function is in every system's JavaScriptCore but
+    /// only in its private header, so it's looked up by name; without it there is no limit.
+    private typealias SetTimeLimit = @convention(c) (JSContextGroupRef?, Double, UnsafeRawPointer?, UnsafeMutableRawPointer?) -> Void
+    @MainActor private static let setTimeLimit: SetTimeLimit? = {
+        // -2 is RTLD_DEFAULT: any library already loaded.
+        dlsym(UnsafeMutableRawPointer(bitPattern: -2), "JSContextGroupSetExecutionTimeLimit")
+            .map { unsafeBitCast($0, to: SetTimeLimit.self) }
+    }()
 
     /// The fetch-style response handed to a module's `fetchv2` promise. It's built in JS around
     /// one JS copy of the body: `text()` and `json()` read that copy rather than calling back into

@@ -6,11 +6,12 @@ final class ProfileSwapTests: XCTestCase {
     private final class FakeKeychain: ProfileKeychain {
         var items: [String: Data] = [:]
         var locked = false
+        var full = false
         func read(_ account: String) throws -> Data? {
             if locked { throw ProfileSwap.SwapError.keychainLocked }
             return items[account]
         }
-        func write(_ data: Data, account: String) { items[account] = data }
+        func write(_ data: Data, account: String) { if !full { items[account] = data } }
         func delete(_ account: String) { items.removeValue(forKey: account) }
     }
 
@@ -65,6 +66,7 @@ final class ProfileSwapTests: XCTestCase {
         let swap = ProfileSwap(env)
 
         try swap.switchProfile(from: alice, to: bob)
+        swap.finishSwitch()
         XCTAssertNil(read("local_library.json"))
         XCTAssertNil(read("simkl-only-anime.json", in: env.caches))
         XCTAssertNil(defaults.object(forKey: "continueWatchingItems"))
@@ -77,6 +79,7 @@ final class ProfileSwapTests: XCTestCase {
         defaults.set(10, forKey: "playerSkipLong")
 
         try swap.switchProfile(from: bob, to: alice)
+        swap.finishSwitch()
         XCTAssertEqual(read("local_library.json"), "alice library")
         XCTAssertEqual(read("simkl-only-anime.json", in: env.caches), "alice simkl")
         XCTAssertEqual(defaults.stringArray(forKey: "continueWatchingItems"), ["alice cw"])
@@ -86,6 +89,7 @@ final class ProfileSwapTests: XCTestCase {
         XCTAssertEqual(keychain.items.count, 1, "nothing of either left under a stashed name: \(keychain.items.keys)")
 
         try swap.switchProfile(from: alice, to: bob)
+        swap.finishSwitch()
         XCTAssertEqual(read("local_library.json"), "bob library")
         XCTAssertEqual(defaults.integer(forKey: "playerSkipLong"), 10)
     }
@@ -118,6 +122,7 @@ final class ProfileSwapTests: XCTestCase {
         let swap = ProfileSwap(env)
 
         try swap.switchProfile(from: alice, to: bob)
+        swap.finishSwitch()
         XCTAssertEqual(read("modules.json"), "shared modules")
         XCTAssertEqual(defaults.string(forKey: "activeModuleId"), "module-1")
         XCTAssertTrue(defaults.bool(forKey: "seanime_dub_x"))
@@ -125,10 +130,12 @@ final class ProfileSwapTests: XCTestCase {
         try write("shared modules + 1", "modules.json")
 
         try swap.switchProfile(from: bob, to: carol)
+        swap.finishSwitch()
         XCTAssertNil(read("modules.json"), "Carol has her own, none yet")
         XCTAssertNil(defaults.object(forKey: "activeModuleId"))
 
         try swap.switchProfile(from: carol, to: alice)
+        swap.finishSwitch()
         XCTAssertEqual(read("modules.json"), "shared modules + 1")
     }
 
@@ -140,11 +147,13 @@ final class ProfileSwapTests: XCTestCase {
         swap.copyModules(from: alice, sourceIsLive: true, into: dave.moduleGroup)
 
         try swap.switchProfile(from: alice, to: dave)
+        swap.finishSwitch()
         XCTAssertEqual(read("modules.json"), "alice modules")
         XCTAssertEqual(defaults.string(forKey: "activeModuleId"), "module-a")
         try write("dave modules", "modules.json")
 
         try swap.switchProfile(from: dave, to: alice)
+        swap.finishSwitch()
         XCTAssertEqual(read("modules.json"), "alice modules")
     }
 
@@ -154,6 +163,54 @@ final class ProfileSwapTests: XCTestCase {
         XCTAssertThrowsError(try ProfileSwap(env).switchProfile(from: profile("Alice"), to: profile("Bob")))
         XCTAssertEqual(read("local_library.json"), "alice library")
         XCTAssertEqual(defaults.integer(forKey: "playerSkipLong"), 42)
+    }
+
+    private func assertAliceIsWhole(_ message: String) {
+        XCTAssertEqual(read("local_library.json"), "alice library", message)
+        XCTAssertEqual(read("simkl-only-anime.json", in: env.caches), "alice simkl", message)
+        XCTAssertEqual(defaults.stringArray(forKey: "continueWatchingItems"), ["alice cw"], message)
+        XCTAssertEqual(defaults.integer(forKey: "playerSkipLong"), 42, message)
+        XCTAssertEqual(keychain.items, ["anilist_access_token": Data("alice-token".utf8)], message)
+    }
+
+    func testDataThatCantBePutAsideStaysWhereItWas() throws {
+        let alice = profile("Alice"), bob = profile("Bob")
+        try fillAsAlice()
+        keychain.full = true
+        XCTAssertThrowsError(try ProfileSwap(env).switchProfile(from: alice, to: bob))
+        assertAliceIsWhole("Keychain refused")
+        keychain.full = false
+
+        // Where the settings are written is taken by a folder: they can't be saved.
+        let taken = ProfileSwap(env).profileFolder(alice.id).appendingPathComponent("defaults.plist/x")
+        try FileManager.default.createDirectory(at: taken, withIntermediateDirectories: true)
+        XCTAssertThrowsError(try ProfileSwap(env).switchProfile(from: alice, to: bob))
+        assertAliceIsWhole("settings not written")
+    }
+
+    func testASwitchCutShortIsPutRightAtLaunch() throws {
+        let alice = profile("Alice"), bob = profile("Bob")
+        try fillAsAlice()
+        let swap = ProfileSwap(env)
+        let note = try JSONEncoder().encode(ProfileSwap.Switch(from: alice, to: bob))
+        ProfileManager.saveRegistry(ProfileRegistry(profiles: [alice, bob], activeID: alice.id), env)
+
+        // Closed before Alice's things were all put aside: she's back.
+        try note.write(to: swap.stashingNote)
+        try swap.stash(alice)
+        ProfileManager.applyPendingSwitch(env)
+        XCTAssertEqual(ProfileManager.loadRegistry(env)?.activeID, alice.id)
+        assertAliceIsWhole("undone")
+
+        // Closed after: Bob is in, and Alice's things are safe.
+        try swap.stash(alice)
+        try note.write(to: swap.restoringNote)
+        XCTAssertThrowsError(try swap.switchProfile(from: alice, to: bob), "not before the next launch puts it right")
+        ProfileManager.applyPendingSwitch(env)
+        XCTAssertEqual(ProfileManager.loadRegistry(env)?.activeID, bob.id)
+        XCTAssertNil(read("local_library.json"))
+        try swap.switchProfile(from: bob, to: alice)
+        assertAliceIsWhole("switched back")
     }
 
     func testAPendingSwitchIsAppliedAtLaunch() throws {

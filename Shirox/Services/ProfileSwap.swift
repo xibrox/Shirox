@@ -35,6 +35,10 @@ struct ProfileSwap {
     enum SwapError: Error, Equatable {
         /// The Keychain can't be read: a launch while the device is locked. Nothing was moved.
         case keychainLocked
+        /// A switch that was cut short hasn't been put right yet; the next launch does that.
+        case unfinishedSwitch
+        /// A sign-in couldn't be put aside.
+        case keychainRefused
     }
 
     static let profilesFolder = "Profiles"
@@ -93,27 +97,68 @@ struct ProfileSwap {
 
     // MARK: - Switching
 
-    /// Puts `outgoing`'s data aside and `incoming`'s in its place. Throws before moving anything
-    /// when the Keychain can't be read.
+    /// A switch under way, noted on disk so the next launch can put right one cut short.
+    struct Switch: Codable {
+        var from: AppProfile
+        var to: AppProfile
+    }
+
+    /// The note while `from` is being put aside, and its name once that's done: a rename, which a
+    /// full disk can't refuse.
+    var stashingNote: URL { env.profilesRoot.appendingPathComponent("switch-stashing.json") }
+    var restoringNote: URL { env.profilesRoot.appendingPathComponent("switch-restoring.json") }
+
+    /// Puts `outgoing`'s data aside and `incoming`'s in its place. When it throws, `outgoing`'s
+    /// data is where it was. Call `finishSwitch` once `incoming` is saved as the active one.
     func switchProfile(from outgoing: AppProfile, to incoming: AppProfile) throws {
+        guard !fm.fileExists(atPath: stashingNote.path), !fm.fileExists(atPath: restoringNote.path) else {
+            throw SwapError.unfinishedSwitch
+        }
         try checkKeychainReadable(for: [outgoing.id, incoming.id])
-        stash(outgoing)
+        try fm.createDirectory(at: env.profilesRoot, withIntermediateDirectories: true)
+        try JSONEncoder().encode(Switch(from: outgoing, to: incoming)).write(to: stashingNote, options: .atomic)
+        do {
+            try stash(outgoing)
+            try fm.moveItem(at: stashingNote, to: restoringNote)
+        } catch {
+            restore(outgoing)
+            try? fm.removeItem(at: stashingNote)
+            throw error
+        }
         restore(incoming)
     }
 
-    /// Puts the live data away under a profile.
-    func stash(_ profile: AppProfile) {
+    func finishSwitch() { try? fm.removeItem(at: restoringNote) }
+
+    /// Puts right a switch the app was closed in the middle of: undone when the old profile wasn't
+    /// all put aside yet, else finished. Returns the profile now active when it was finished.
+    func recover() -> AppProfile? {
+        for note in [stashingNote, restoringNote] {
+            guard let data = try? Data(contentsOf: note),
+                  let cut = try? JSONDecoder().decode(Switch.self, from: data),
+                  (try? checkKeychainReadable(for: [cut.from.id, cut.to.id])) != nil else { continue }
+            if note == restoringNote {
+                restore(cut.to)
+                return cut.to
+            }
+            restore(cut.from)
+            try? fm.removeItem(at: note)
+        }
+        return nil
+    }
+
+    /// Puts the live data away under a profile. Copies are made, and known to be there, before
+    /// anything live goes; `restore` with the same profile undoes it at any point.
+    func stash(_ profile: AppProfile) throws {
         let folder = profileFolder(profile.id)
         let modules = moduleFolder(profile.moduleGroup)
-        resetFolder(folder)
-        resetFolder(modules)
 
         // Credentials
         for account in Self.keychainAccounts {
             let stashed = Self.stashedAccount(account, profile: profile.id)
-            if let data = try? env.keychain.read(account) {
+            if let data = try env.keychain.read(account) {
                 env.keychain.write(data, account: stashed)
-                env.keychain.delete(account)
+                guard try env.keychain.read(stashed) == data else { throw SwapError.keychainRefused }
             } else {
                 env.keychain.delete(stashed)
             }
@@ -127,63 +172,57 @@ struct ProfileSwap {
             if Self.isModuleKey(key) { shared[key] = value } else { own[key] = value }
             domain.removeValue(forKey: key)
         }
-        writePlist(own, to: folder.appendingPathComponent("defaults.plist"))
-        writePlist(shared, to: modules.appendingPathComponent("defaults.plist"))
-        env.defaults.setPersistentDomain(domain, forName: env.domainName)
+        try writePlist(own, to: folder.appendingPathComponent("defaults.plist"))
+        try writePlist(shared, to: modules.appendingPathComponent("defaults.plist"))
 
         // Files
         let support = folder.appendingPathComponent("support", isDirectory: true)
         let caches = folder.appendingPathComponent("caches", isDirectory: true)
-        try? fm.createDirectory(at: support, withIntermediateDirectories: true)
-        try? fm.createDirectory(at: caches, withIntermediateDirectories: true)
         for name in (try? fm.contentsOfDirectory(atPath: env.support.path)) ?? [] where isProfileFile(name) {
             let destination = (Self.moduleFiles.contains(name) ? modules : support).appendingPathComponent(name)
-            move(env.support.appendingPathComponent(name), to: destination)
+            try move(env.support.appendingPathComponent(name), to: destination)
         }
         for name in Self.profileCaches {
-            move(env.caches.appendingPathComponent(name), to: caches.appendingPathComponent(name))
+            try move(env.caches.appendingPathComponent(name), to: caches.appendingPathComponent(name))
         }
+
+        env.defaults.setPersistentDomain(domain, forName: env.domainName)
+        for account in Self.keychainAccounts { env.keychain.delete(account) }
     }
 
     /// Brings a profile's data back to where the app reads it. A profile never used comes up empty.
+    /// Each piece leaves the profile's folder only once it's in place, so this can be run again.
     func restore(_ profile: AppProfile) {
         let folder = profileFolder(profile.id)
         let modules = moduleFolder(profile.moduleGroup)
 
         for account in Self.keychainAccounts {
             let stashed = Self.stashedAccount(account, profile: profile.id)
-            env.keychain.delete(account)
             if let data = try? env.keychain.read(stashed) {
                 env.keychain.write(data, account: account)
-                env.keychain.delete(stashed)
+                if (try? env.keychain.read(account)) == data { env.keychain.delete(stashed) }
             }
         }
 
         var domain = env.defaults.persistentDomain(forName: env.domainName) ?? [:]
-        for key in domain.keys where !Self.isDeviceKey(key) { domain.removeValue(forKey: key) }
-        for source in [folder.appendingPathComponent("defaults.plist"), modules.appendingPathComponent("defaults.plist")] {
+        let settings = [folder.appendingPathComponent("defaults.plist"), modules.appendingPathComponent("defaults.plist")]
+        for source in settings {
             for (key, value) in readPlist(source) where !Self.isDeviceKey(key) { domain[key] = value }
         }
         env.defaults.setPersistentDomain(domain, forName: env.domainName)
+        if env.defaults.synchronize() { settings.forEach { try? fm.removeItem(at: $0) } }
 
-        // Whatever the last profile left behind goes, so nothing of theirs shows through.
-        for name in (try? fm.contentsOfDirectory(atPath: env.support.path)) ?? [] where isProfileFile(name) {
-            try? fm.removeItem(at: env.support.appendingPathComponent(name))
-        }
-        for name in Self.profileCaches { try? fm.removeItem(at: env.caches.appendingPathComponent(name)) }
         let support = folder.appendingPathComponent("support", isDirectory: true)
         for name in (try? fm.contentsOfDirectory(atPath: support.path)) ?? [] {
-            move(support.appendingPathComponent(name), to: env.support.appendingPathComponent(name))
+            try? move(support.appendingPathComponent(name), to: env.support.appendingPathComponent(name))
         }
         for name in Self.moduleFiles {
-            move(modules.appendingPathComponent(name), to: env.support.appendingPathComponent(name))
+            try? move(modules.appendingPathComponent(name), to: env.support.appendingPathComponent(name))
         }
         let caches = folder.appendingPathComponent("caches", isDirectory: true)
         for name in Self.profileCaches {
-            move(caches.appendingPathComponent(name), to: env.caches.appendingPathComponent(name))
+            try? move(caches.appendingPathComponent(name), to: env.caches.appendingPathComponent(name))
         }
-        resetFolder(folder)
-        resetFolder(modules)
     }
 
     // MARK: - Modules for a new profile
@@ -195,8 +234,8 @@ struct ProfileSwap {
         resetFolder(destination)
         if sourceIsLive {
             let domain = env.defaults.persistentDomain(forName: env.domainName) ?? [:]
-            writePlist(domain.filter { !Self.isDeviceKey($0.key) && Self.isModuleKey($0.key) },
-                       to: destination.appendingPathComponent("defaults.plist"))
+            try? writePlist(domain.filter { !Self.isDeviceKey($0.key) && Self.isModuleKey($0.key) },
+                            to: destination.appendingPathComponent("defaults.plist"))
             for name in Self.moduleFiles {
                 try? fm.copyItem(at: env.support.appendingPathComponent(name), to: destination.appendingPathComponent(name))
             }
@@ -244,18 +283,16 @@ struct ProfileSwap {
         try? fm.createDirectory(at: url, withIntermediateDirectories: true)
     }
 
-    private func move(_ from: URL, to: URL) {
+    private func move(_ from: URL, to: URL) throws {
         guard fm.fileExists(atPath: from.path) else { return }
         try? fm.removeItem(at: to)
-        try? fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? fm.moveItem(at: from, to: to)
+        try fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.moveItem(at: from, to: to)
     }
 
-    private func writePlist(_ dictionary: [String: Any], to url: URL) {
-        try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? PropertyListSerialization.data(fromPropertyList: dictionary, format: .binary, options: 0) {
-            try? data.write(to: url, options: .atomic)
-        }
+    private func writePlist(_ dictionary: [String: Any], to url: URL) throws {
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: dictionary, format: .binary, options: 0).write(to: url, options: .atomic)
     }
 
     private func readPlist(_ url: URL) -> [String: Any] {

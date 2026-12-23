@@ -137,11 +137,11 @@ final class LocalLibraryTrackingTests: XCTestCase {
     func testLocalMediaUniqueId() {
         let source = LocalSource(kind: .module, moduleId: "mod1",
                                  detailHref: "/anime/123", localImportName: nil)
-        let media = Media.local(source: source, title: "Foo", imageUrl: nil, episodes: 12)
+        let media = Media.local(source: source, title: "Foo", imageUrl: nil, episodes: 12) // i18n-ignore: test fixture
         XCTAssertEqual(media.provider, .local)
         XCTAssertTrue(media.uniqueId.hasPrefix("local-"))
         // Same source → same identity.
-        let media2 = Media.local(source: source, title: "Foo (renamed)", imageUrl: "x", episodes: 24)
+        let media2 = Media.local(source: source, title: "Foo (renamed)", imageUrl: "x", episodes: 24) // i18n-ignore: test fixture
         XCTAssertEqual(media.uniqueId, media2.uniqueId)
     }
 
@@ -149,10 +149,10 @@ final class LocalLibraryTrackingTests: XCTestCase {
     func testLocalFileMediaKeyedByImportName() {
         let a = Media.local(source: LocalSource(kind: .localFile, moduleId: nil, detailHref: nil,
                                                 localImportName: "movie.mkv"),
-                            title: "Movie", imageUrl: nil, episodes: nil)
+                            title: "Movie", imageUrl: nil, episodes: nil) // i18n-ignore: test fixture
         let b = Media.local(source: LocalSource(kind: .localFile, moduleId: nil, detailHref: nil,
                                                 localImportName: "other.mkv"),
-                            title: "Movie", imageUrl: nil, episodes: nil)
+                            title: "Movie", imageUrl: nil, episodes: nil) // i18n-ignore: test fixture
         XCTAssertNotEqual(a.uniqueId, b.uniqueId)
     }
 
@@ -194,6 +194,14 @@ final class LocalLibraryTrackingTests: XCTestCase {
             currentStatus: .completed, currentProgress: 12,
             watchedEpisode: 1, totalEpisodes: 12, isCompleted: false, skipRewatch: false)
         XCTAssertEqual(d, .write(status: .repeating, progress: 1, incrementRepeat: true))
+    }
+
+    /// Only the finale of a completed show seen again: the show stays completed.
+    func testCompletedFinaleAgainChangesNothing() {
+        let d = ContinueWatchingManager.remoteTrackDecision(
+            currentStatus: .completed, currentProgress: 12,
+            watchedEpisode: 12, totalEpisodes: 12, isCompleted: true, skipRewatch: false)
+        XCTAssertEqual(d, .skip)
     }
 
     /// A completed single-episode entry bumps the repeat count without a REPEATING phase.

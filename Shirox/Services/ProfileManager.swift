@@ -54,8 +54,17 @@ final class ProfileManager: ObservableObject {
     /// Called first thing at launch. A launch that can't read the Keychain (the device is locked
     /// and iOS woke the app for a download) leaves the switch for the next one.
     static func applyPendingSwitch(_ env: ProfileSwap.Environment = .live) {
-        guard var registry = loadRegistry(env), let pending = registry.pendingID else { return }
-        defer { saveRegistry(registry, env) }
+        guard var registry = loadRegistry(env) else { return }
+        let swap = ProfileSwap(env)
+        if let active = swap.recover() {
+            registry.activeID = active.id
+            registry.pendingID = nil
+            if saveRegistry(registry, env) { swap.finishSwitch() }
+            Logger.shared.log("[Profiles] Finished a switch to \(active.name) that was cut short", type: "Info")
+            return
+        }
+        guard let pending = registry.pendingID else { return }
+        defer { if saveRegistry(registry, env), registry.activeID == pending { swap.finishSwitch() } }
         guard pending != registry.activeID,
               let outgoing = registry.active,
               let incoming = registry.profiles.first(where: { $0.id == pending }) else {
@@ -63,12 +72,12 @@ final class ProfileManager: ObservableObject {
             return
         }
         do {
-            try ProfileSwap(env).switchProfile(from: outgoing, to: incoming)
+            try swap.switchProfile(from: outgoing, to: incoming)
             registry.activeID = incoming.id
             registry.pendingID = nil
             Logger.shared.log("[Profiles] Switched from \(outgoing.name) to \(incoming.name)", type: "Info")
         } catch {
-            Logger.shared.log("[Profiles] Keychain locked; the switch to \(incoming.name) waits for the next launch", type: "Info")
+            Logger.shared.log("[Profiles] The switch to \(incoming.name) waits for the next launch: \(error)", type: "Info")
         }
     }
 
@@ -187,7 +196,7 @@ final class ProfileManager: ObservableObject {
         }
         registry.activeID = incoming.id
         registry.pendingID = nil
-        save()
+        if save() { swap.finishSwitch() }
         Self.reloadStores()
         generation = UUID()
         Logger.shared.log("[Profiles] Switched from \(outgoing.name) to \(incoming.name)", type: "Info")
@@ -285,7 +294,8 @@ final class ProfileManager: ObservableObject {
         save()
     }
 
-    private func save() { Self.saveRegistry(registry, swap.env) }
+    @discardableResult
+    private func save() -> Bool { Self.saveRegistry(registry, swap.env) }
 
     nonisolated private static func registryURL(_ env: ProfileSwap.Environment) -> URL {
         env.profilesRoot.appendingPathComponent("registry.json")
@@ -296,10 +306,12 @@ final class ProfileManager: ObservableObject {
         return try? JSONDecoder().decode(ProfileRegistry.self, from: data)
     }
 
-    nonisolated static func saveRegistry(_ registry: ProfileRegistry, _ env: ProfileSwap.Environment) {
+    /// False when it couldn't be written, as on a full disk.
+    @discardableResult
+    nonisolated static func saveRegistry(_ registry: ProfileRegistry, _ env: ProfileSwap.Environment) -> Bool {
         let url = registryURL(env)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(registry) { try? data.write(to: url, options: .atomic) }
+        return (try? JSONEncoder().encode(registry).write(to: url, options: .atomic)) != nil
     }
 
     private static func cleaned(_ name: String) -> String {

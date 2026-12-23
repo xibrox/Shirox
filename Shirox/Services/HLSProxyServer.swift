@@ -14,6 +14,10 @@ final class HLSProxyServer: @unchecked Sendable {
     private let listenerQueue = DispatchQueue(label: "com.shirox.hlsproxy", qos: .userInitiated)
     private var readyContinuations: [CheckedContinuation<Void, Never>] = []
 
+    /// In every URL this server hands out, and asked for in every request: other apps on the
+    /// device can reach it too, and it reads files.
+    private let token = UUID().uuidString
+
     private init() {}
 
     /// Starts the server (if not already running) and suspends until the listener is ready.
@@ -36,9 +40,11 @@ final class HLSProxyServer: @unchecked Sendable {
     private func startListener() {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
+        // This device only: without it the whole network could ask for the app's files.
+        params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: port)
 
         do {
-            let l = try NWListener(using: params, on: port)
+            let l = try NWListener(using: params)
             l.stateUpdateHandler = { [weak self, weak l] state in
                 // Ignore late callbacks from a listener we've already replaced via restart() —
                 // a stale `.cancelled`/`.failed` must not clear isRunning for the live listener.
@@ -100,7 +106,7 @@ final class HLSProxyServer: @unchecked Sendable {
         c.host = "127.0.0.1"
         c.port = Int(port.rawValue)
         c.path = "/proxy"
-        c.queryItems = [URLQueryItem(name: "url", value: url.absoluteString)]
+        c.queryItems = [URLQueryItem(name: "url", value: url.absoluteString), URLQueryItem(name: "t", value: token)]
         return c.url
     }
 
@@ -128,6 +134,10 @@ final class HLSProxyServer: @unchecked Sendable {
                   let urlValue = urlComp.queryItems?.first(where: { $0.name == "url" })?.value,
                   let targetURL = URL(string: urlValue) else {
                 self.sendSimpleResponse(connection, status: 400)
+                return
+            }
+            guard urlComp.queryItems?.first(where: { $0.name == "t" })?.value == self.token else {
+                self.sendSimpleResponse(connection, status: 403)
                 return
             }
             
@@ -174,7 +184,7 @@ final class HLSProxyServer: @unchecked Sendable {
         
         let length = end - start + 1
         let status = isPartial ? "206 Partial Content" : "200 OK"
-        var header = "HTTP/1.1 \(status)\r\nContent-Type: \(getMimeType(for: url.pathExtension))\r\nContent-Length: \(length)\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\n"
+        var header = "HTTP/1.1 \(status)\r\nContent-Type: \(getMimeType(for: url.pathExtension))\r\nContent-Length: \(length)\r\nAccept-Ranges: bytes\r\n"
         if isPartial { header += "Content-Range: bytes \(start)-\(end)/\(fileSize)\r\n" }
         header += "\r\n"
         
@@ -248,7 +258,7 @@ final class HLSProxyServer: @unchecked Sendable {
     }
 
     private func sendData(_ data: Data, contentType: String, connection: NWConnection) {
-        let h = "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\nContent-Length: \(data.count)\r\nAccess-Control-Allow-Origin: *\r\n\r\n"
+        let h = "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\nContent-Length: \(data.count)\r\n\r\n"
         var resp = Data(h.utf8)
         resp.append(data)
         connection.send(content: resp, completion: .contentProcessed({ _ in }))

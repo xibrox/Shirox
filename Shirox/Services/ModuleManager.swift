@@ -133,8 +133,8 @@ final class ModuleManager: ObservableObject {
                     throw ModuleLinkError.diagnose(data, response: response, url: jsonURL)
                 }
                 module.jsonUrl = jsonURL.absoluteString
-                // Cache script and icon
-                await cacheAssets(for: &module)
+                module.scriptContent = try await downloadScript(of: module)
+                await cacheIcon(for: &module)
             }
 
             if isAdult(module) { throw ModuleLinkError.adult }
@@ -219,8 +219,7 @@ final class ModuleManager: ObservableObject {
             fresh.iconData = original.iconData
             module = fresh
         } else {
-            module.scriptContent = nil
-            await cacheScript(for: &module)
+            module.scriptContent = try? await downloadScript(of: module)
         }
         guard module.scriptContent != nil,
               let i = modules.firstIndex(where: { $0.id == moduleID }) else { return false }
@@ -349,30 +348,40 @@ final class ModuleManager: ObservableObject {
 
     // MARK: - Backup Restore
 
-    /// Replaces the installed module list from a backup by re-fetching each manifest.
+    /// Replaces the installed module list from a backup by re-fetching each manifest. What's
+    /// installed goes only once its replacement is here: one that can't be fetched keeps its
+    /// installed copy, and when none of them can (no connection), the whole list stays.
     /// Returns the `jsonUrl`s that could not be installed, so the import can report them.
     ///
     /// Re-fetching rather than restoring stored definitions keeps the backup file small:
     /// a `ModuleDefinition` carries the module's whole script in `scriptContent` and its
     /// icon as base64 in `iconData`.
     func restoreModules(jsonUrls: [String], activeId: String?) async -> [String] {
-        modules = []
-        activeModule = nil
-        saveToStorage()
-
         var failed: [String] = []
+        var restored: [String] = []
+        var fetchedAny = jsonUrls.isEmpty
         for urlString in jsonUrls {
-            guard let url = URL(string: urlString) else {
+            lastAddedModuleID = nil
+            if let url = URL(string: urlString) { await addModule(from: url) }
+            if let id = lastAddedModuleID {
+                fetchedAny = true
+                restored.append(id)
+            } else if let installed = modules.first(where: { $0.jsonUrl == urlString }) {
+                restored.append(installed.id)
+            } else {
                 failed.append(urlString)
-                continue
             }
-            let before = modules.count
-            await addModule(from: url)
-            if modules.count == before { failed.append(urlString) }
+        }
+        if fetchedAny {
+            modules = restored.compactMap { id in modules.first { $0.id == id } }
+            saveToStorage()
         }
 
-        if let activeId, let module = modules.first(where: { $0.id == activeId }) {
+        let active = [activeId, activeModule?.id].compactMap { id in modules.first { $0.id == id } }.first
+        if let module = active ?? modules.first {
             selectModule(module)
+        } else {
+            activeModule = nil
         }
         return failed
     }
@@ -410,10 +419,12 @@ final class ModuleManager: ObservableObject {
             } else {
                 guard let decoded = try? JSONDecoder().decode(ModuleDefinition.self, from: data),
                       decoded.version != module.version else { continue }
+                // Without its script the version isn't taken either, so the next check tries again.
+                guard let script = try? await downloadScript(of: decoded) else { continue }
                 fresh = decoded
                 fresh.jsonUrl = jsonUrlStr
-                // Cache fresh assets
-                await cacheAssets(for: &fresh)
+                fresh.scriptContent = script
+                await cacheIcon(for: &fresh)
             }
             // An update that turns a module adult isn't taken; an extension that has turned adult goes.
             if isAdult(fresh) {
@@ -432,17 +443,13 @@ final class ModuleManager: ObservableObject {
 
     // MARK: - Asset Caching
 
-    private func cacheAssets(for module: inout ModuleDefinition) async {
-        await cacheScript(for: &module)
-        await cacheIcon(for: &module)
-    }
-
-    private func cacheScript(for module: inout ModuleDefinition) async {
-        if let scriptURL = URL(string: module.scriptUrl),
-           let (data, _) = try? await URLSession.shared.data(from: scriptURL),
-           let script = String(data: data, encoding: .utf8) {
-            module.scriptContent = script
+    /// Throws for an error page too, which used to be saved as the script.
+    private func downloadScript(of module: ModuleDefinition) async throws -> String {
+        guard let url = URL(string: module.scriptUrl) else { throw URLError(.badURL) }
+        guard let script = String(data: try await ExtensionInstaller.download(url), encoding: .utf8) else {
+            throw URLError(.cannotDecodeContentData)
         }
+        return script
     }
 
     private func cacheIcon(for module: inout ModuleDefinition) async {

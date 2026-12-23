@@ -1105,7 +1105,8 @@ struct SimklTrackWrite: Equatable {
     ///  • A COMPLETED entry begins a rewatch, and the rewatch is counted as it starts — REPEATING
     ///    at the watched episode for multi-episode shows, or a straight repeat-count bump for
     ///    single-episode entries. "Never reduce progress" does not stop this: a rewatch is not a
-    ///    reduction, and skipping it left finished shows looking untouched after a rewatch.
+    ///    reduction, and skipping it left finished shows looking untouched after a rewatch. The
+    ///    finale alone is no rewatch: it would sit at "rewatching 12/12" with nothing to complete it.
     ///  • A REPEATING (rewatching) entry stays REPEATING until the finale, then completes — with no
     ///    second bump, since the rewatch was counted when it began. (Previously it was demoted to
     ///    CURRENT — the "rewatching → watching" bug.)
@@ -1120,6 +1121,7 @@ struct SimklTrackWrite: Equatable {
         switch currentStatus {
         case .completed:
             if totalEpisodes == 1 { return .write(status: .completed, progress: ep, incrementRepeat: true) }
+            if isCompleted { return .skip }
             return .write(status: .repeating, progress: ep, incrementRepeat: true)
         case .repeating:
             if isCompleted { return .write(status: .completed, progress: ep, incrementRepeat: false) }
