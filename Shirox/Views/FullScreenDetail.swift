@@ -44,7 +44,7 @@ struct FullScreenDetail<Actions: View, Content: View>: View {
                 .reportsScrolled(past: 40, to: $isScrolled)
             }
             .coordinateSpace(name: space)
-            .hideScrollEdgeEffect(.top)
+            .hideScrollEdgeEffect()
             .ignoresSafeArea()
         }
         .clockBlur(isShown: isScrolled)

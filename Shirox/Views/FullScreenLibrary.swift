@@ -81,6 +81,8 @@ struct PosterWallTile: View {
     let fraction: Double?
     /// How much of its bottom is under the tab bar, when it's the only one on the wall.
     var coveredHeight: CGFloat = 0
+    /// It's at the very top of the page, and grows when the page is pulled down.
+    var startsPage = false
     /// Resumes the episode it stopped in; nil when there's none to go on with.
     var onPlay: (() -> Void)?
 
@@ -94,6 +96,7 @@ struct PosterWallTile: View {
                                        .init(color: shade.opacity(isLead ? 0.95 : 0.85), location: 1)],
                                startPoint: .top, endPoint: .bottom)
             }
+            .fillsOverscroll(size: size, top: startsPage)
             .overlay(alignment: .bottomLeading) { label }
             .overlay(alignment: .bottomLeading) {
                 if let fraction, coveredHeight == 0 {
@@ -102,7 +105,6 @@ struct PosterWallTile: View {
                         .frame(width: max(size.width * fraction, 3), height: 4)
                 }
             }
-            .clipped()
             .contentShape(Rectangle())
     }
 

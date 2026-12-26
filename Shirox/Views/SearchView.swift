@@ -16,6 +16,7 @@ struct SearchView: View {
     /// The module button the module list grows out of.
     @Namespace private var moduleListZoom
     @AppStorage(ProviderMenuStyle.key) private var buttonStyle = ProviderMenuStyle.iconAndName
+    @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var isLandscape = false
     // A SINGLE file importer drives both phases. Two `.fileImporter` modifiers in one view
@@ -77,6 +78,7 @@ struct SearchView: View {
         NavigationStack {
             withModuleButton(
                 mainContent
+                    .fullScreenGrid(imageURL: resultImageURL, isActive: !isJellyfinModule)
                     .background(SearchActivationObserver { vm.clearResults() })
                     .navigationTitle("common.search")
             )
@@ -152,6 +154,20 @@ struct SearchView: View {
         }
     }
 
+    private var usesFullScreen: Bool {
+        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: sizeClass)
+    }
+
+    /// The first result's poster, for the page's background.
+    private var resultImageURL: String {
+        vm.aniListResults.first?.coverImage.thumb
+            ?? vm.moduleResults.first?.image
+            ?? vm.simklSections.first.flatMap { section in
+                section.items.lazy.compactMap { SimklSearch.cardMedia($0, kind: section.kind) }.first
+            }?.coverImage.thumb
+            ?? ""
+    }
+
     // MARK: - Main Content
     @ViewBuilder
     private var mainContent: some View {
@@ -160,7 +176,7 @@ struct SearchView: View {
         } else if isLocalModule {
             localEntryView
         } else if !vm.hasResults && !vm.isLoading && !vm.hasSearched {
-            if vm.query.isEmpty && !usingModule {
+            if vm.query.isEmpty && moduleManager.activeModule?.isManga != true {
                 // Nothing typed yet: give people somewhere to go, with any recent searches
                 // carried along at the top. Recents used to be a full-height list of their own,
                 // which meant one previous search hid browsing entirely.
@@ -190,8 +206,8 @@ struct SearchView: View {
                     )
                 }
             } else if vm.query.isEmpty && !history.queries.isEmpty {
-                // Module sources have no browse grid, so recents keep their own screen there.
-                historyView
+                // The browse grid is all anime, so a manga module keeps recents on their own screen.
+                if usesFullScreen { historyView.hideScrollContentBackground() } else { historyView }
             } else {
                 emptyStateView(
                     icon: usingModule ? "puzzlepiece.extension" : "magnifyingglass",
@@ -361,7 +377,7 @@ struct SearchView: View {
     // MARK: - Results Grid
     private var resultsView: some View {
         ScrollView {
-            LazyVGrid(columns: columns, spacing: 12) {
+            CardGrid(columns: columns) {
                 if !vm.aniListResults.isEmpty {
                     ForEach(vm.aniListResults) { media in
                         CardLink {
@@ -384,7 +400,6 @@ struct SearchView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 16)
             .animation(.easeInOut(duration: 0.25), value: vm.resultCount)
@@ -407,7 +422,7 @@ struct SearchView: View {
                         Text(section.kind.simklKindTitle)
                             .font(.title3.weight(.bold))
                             .padding(.horizontal, 16)
-                        LazyVGrid(columns: columns, spacing: 12) {
+                        CardGrid(columns: columns) {
                             ForEach(section.items.compactMap { SimklSearch.cardMedia($0, kind: section.kind) }, id: \.id) { media in
                                 CardLink {
                                     if section.kind == .anime {
@@ -420,7 +435,6 @@ struct SearchView: View {
                                 }
                             }
                         }
-                        .padding(.horizontal, 16)
                     }
                 }
             }
@@ -430,15 +444,19 @@ struct SearchView: View {
     }
 
     // MARK: - Loading View
-    private var loadingView: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-                .scaleEffect(1.2)
-            Text("search.searching")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+    @ViewBuilder private var loadingView: some View {
+        if usesFullScreen {
+            CardGridLoading()
+        } else {
+            VStack(spacing: 12) {
+                ProgressView()
+                    .scaleEffect(1.2)
+                Text("search.searching")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - History View
@@ -454,6 +472,7 @@ struct SearchView: View {
                         Label(query, icon: "clock")
                             .foregroundStyle(.primary)
                     }
+                    .listRowBackground(usesFullScreen ? Color.clear : nil)
                     #if !os(tvOS)
                     .swipeActions(edge: .trailing) {
                         Button(role: .destructive) {
@@ -484,22 +503,27 @@ struct SearchView: View {
     }
 
     // MARK: - Empty State
+    @ViewBuilder
     private func emptyStateView(icon: String, title: String, subtitle: String) -> some View {
-        VStack(spacing: 16) {
-            IconView(icon)
-                .font(.system(size: 52))
-                .foregroundStyle(.secondary)
-            VStack(spacing: 4) {
-                Text(title)
-                    .font(.headline)
-                Text(subtitle)
-                    .font(.subheadline)
+        if usesFullScreen {
+            ContentUnavailableView(label: { Label(title, icon: icon) }, description: { Text(subtitle) })
+        } else {
+            VStack(spacing: 16) {
+                IconView(icon)
+                    .font(.system(size: 52))
                     .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+                VStack(spacing: 4) {
+                    Text(title)
+                        .font(.headline)
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
             }
+            .padding(40)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - Module Button
@@ -645,8 +669,17 @@ private struct ConditionalSearchable: ViewModifier {
 // MARK: - AniList Card
 struct AniListCardView: View {
     let media: Media
+    @Environment(\.usesFullScreenGrid) private var isCompact
 
     var body: some View {
+        if isCompact {
+            CompactPosterCard(title: media.title.displayTitle, score: media.averageScore) { TVDBPosterImage(media: media) }
+        } else {
+            large
+        }
+    }
+
+    private var large: some View {
         Color.clear
             .aspectRatio(2 / 3, contentMode: .fit)
             .overlay(

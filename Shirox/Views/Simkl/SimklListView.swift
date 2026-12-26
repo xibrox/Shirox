@@ -26,14 +26,13 @@ struct SimklListView: View {
     var body: some View {
         Group {
             if items.isEmpty && loading {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                CardGridLoading()
             } else if items.isEmpty {
                 ContentUnavailableView("common.couldnt_load", systemImage: "wifi.slash",
                                        description: Text(error ?? String(localized: "simkl.nothing_to_show_right_now")))
             } else {
                 ScrollView {
-                    LazyVGrid(columns: columns, spacing: 12) {
+                    CardGrid(columns: columns) {
                         ForEach(items, id: \.uniqueId) { media in
                             CardLink {
                                 MediaDestination(media: media)
@@ -42,12 +41,12 @@ struct SimklListView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                 }
                 .softScrollEdges()
             }
         }
+        .fullScreenGrid(imageURL: items.first?.coverImage.thumb ?? "")
         .navigationTitle(list.title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)

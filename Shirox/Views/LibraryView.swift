@@ -294,23 +294,27 @@ struct LibraryView: View {
     /// attached to it. The toolbar then reads "Profile" with no picture, and this sheet used to
     /// have no branch for the case at all, so it opened completely empty and looked broken.
     private var profileUnavailable: some View {
-        VStack(spacing: 16) {
-            IconView("person.crop.circle.badge.exclamationmark")
-                .font(.system(size: 48))
-                .foregroundStyle(.secondary)
-            Text("library.profile_unavailable")
-                .font(.headline)
-            Text("library.youre_signed_in_but_hasnt \(activeProviderType.displayName)")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
+        // Waiting doesn't help when AniList refuses the saved sign-in; signing in again does.
+        let isRefused = activeProviderType == .anilist && anilistAuth.needsReauthentication
+        return ContentUnavailableView {
+            Label("library.profile_unavailable", icon: "person.crop.circle.badge.exclamationmark")
+        } description: {
+            if isRefused {
+                Text("shared.anilist_didnt_accept_your_sign")
+            } else {
+                Text("library.youre_signed_in_but_hasnt \(activeProviderType.displayName)")
+            }
+        } actions: {
+            #if !os(tvOS)
+            if isRefused {
+                Button("settings.sign_in_again") { signIn(to: .anilist) }
+            }
+            #endif
             Button("library.try_again") {
                 Task { await AniListAuthManager.shared.fetchViewer() }
             }
-            .font(.subheadline.weight(.semibold))
         }
-        .padding()
+        .fullScreenState()
     }
 
     // MARK: - Sign in
@@ -1076,14 +1080,14 @@ struct LibraryView: View {
                 .padding(.bottom, geo.safeAreaInsets.bottom + 2)
                 .reportsScrolled(past: 220, to: $isWallScrolled)
             }
-            .hideScrollEdgeEffect(.top)
+            .hideScrollEdgeEffect()
             .gooeyRefreshable { await refreshLibrary() }
             .ignoresSafeArea()
             // Another list, or a search's results, starts from its top.
             .id("\(vm.source)-\(vm.mediaType)-\(vm.selectedCustomList ?? vm.selectedStatus.rawValue)-\(searchText.isEmpty)")
             .overlay(alignment: .top) { wallHeader(topInset: geo.safeAreaInsets.top) }
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(ArtworkGround(imageURL: showsLibraryList ? displayedEntries.last?.media.coverImage.thumb ?? "" : ""))
         .environment(\.colorScheme, .dark)
         .environment(\.usesFullScreenStates, true)
     }
@@ -1123,7 +1127,7 @@ struct LibraryView: View {
                            imageURL: entry.media.coverImage.extraLarge ?? entry.media.coverImage.large ?? "",
                            tvdbID: entry.media.usesTVDBArtwork ? (entry.media.id, entry.media.provider) : nil,
                            size: size, isLead: isLead, progressText: card.progressText,
-                           fraction: card.fraction, coveredHeight: coveredHeight,
+                           fraction: card.fraction, coveredHeight: coveredHeight, startsPage: isLead,
                            onPlay: resumable.map { item in { ContinueWatchingResume.resume(item) } })
         }
         .buttonStyle(FullScreenPageStyle())

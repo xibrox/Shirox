@@ -561,7 +561,8 @@ struct DownloadsView: View {
                             NavigationLink { title.page() } label: {
                                 PosterWallTile(title: title.title, imageURL: title.imageURL, size: size, isLead: isLead,
                                                progressText: title.progressText,
-                                               fraction: title.fraction > 0 ? title.fraction : nil)
+                                               fraction: title.fraction > 0 ? title.fraction : nil,
+                                               startsPage: isLead && !isActive)
                             }
                             .buttonStyle(FullScreenPageStyle())
                             .accessibilityLabel(Text(verbatim: "\(title.title), \(title.progressText)"))
@@ -583,12 +584,12 @@ struct DownloadsView: View {
                 .padding(.bottom, geo.safeAreaInsets.bottom)
                 .reportsScrolled(past: isActive ? 10 : 220, to: $isWallScrolled)
             }
-            .hideScrollEdgeEffect(.top)
+            .hideScrollEdgeEffect()
             .ignoresSafeArea()
             .id("\(kindFilter)-\(searchText.isEmpty)")
             .overlay(alignment: .top) { wallHeader(topInset: geo.safeAreaInsets.top) }
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(ArtworkGround(imageURL: titles.last?.imageURL ?? ""))
         .environment(\.colorScheme, .dark)
         .environment(\.usesFullScreenStates, true)
     }

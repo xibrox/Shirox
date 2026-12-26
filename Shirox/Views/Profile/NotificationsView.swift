@@ -11,13 +11,17 @@ struct ActivityFetchView: View {
         Group {
             if isLoading {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .fullScreenState()
+                    .navigationTitle("shared.activity")
             } else if let activity {
+                // Sets its own title: the full-screen page has none until it scrolls.
                 ActivityDetailView(activity: activity)
             } else {
                 ContentUnavailableView("profile.activity_not_found", systemImage: "bubble.left.and.bubble.right")
+                    .fullScreenState()
+                    .navigationTitle("shared.activity")
             }
         }
-        .navigationTitle("shared.activity")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -35,25 +39,85 @@ struct ActivityFetchView: View {
 struct NotificationsView: View {
     @ObservedObject var vm: ProfileViewModel
     @Environment(\.openURL) private var openURL
+    @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var usesFullScreen: Bool {
+        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+    }
 
     // Pushed onto the Library's navigation stack rather than shown as a sheet: the half-height
     // sheet it used to open in left a filter bar and two or three rows on screen.
     var body: some View {
-        VStack(spacing: 0) {
-            filterBar
-                .padding(.horizontal)
-                .padding(.vertical, 8)
+        Group {
+            if !usesFullScreen {
+                VStack(spacing: 0) {
+                    filterBar
+                        .padding(.horizontal)
+                        .padding(.vertical, 8)
 
-            Divider().opacity(0.4)
+                    Divider().opacity(0.4)
 
-            content
+                    content
+                }
+                .navigationTitle("profile.notifications")
+            } else if vm.notifications.isEmpty && (vm.notificationFilter == .all || vm.notificationsUnsupported) {
+                content
+                    .fullScreenState()
+                    .navigationTitle("")
+            } else {
+                #if os(iOS)
+                fullScreenPage
+                #endif
+            }
         }
-        .navigationTitle("profile.notifications")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .task { if vm.notifications.isEmpty { await vm.loadNotifications() } }
     }
+
+    #if os(iOS)
+    // MARK: - Full-screen layout
+
+    private var fullScreenPage: some View {
+        let filters = AniListNotificationFilter.allCases
+        let selection = Binding(get: { filters.firstIndex(of: vm.notificationFilter) ?? 0 },
+                                set: { index in Task { await vm.loadNotifications(filter: filters[index]) } })
+        return FullScreenSocialPage(
+            title: String(localized: "profile.notifications"),
+            imageURL: newestPicture,
+            isBlurred: true,
+            share: 0.26,
+            onRefresh: { await vm.loadNotifications() },
+            heading: { FullScreenSocialTitle(text: String(localized: "profile.notifications")).lineLimit(1) },
+            content: { _ in
+                LazyVStack(alignment: .leading, spacing: 22) {
+                    FullScreenTabs(tabs: filters.indices.map { (id: $0, title: filters[$0].label) }, selection: selection) { EmptyView() }
+                    if vm.notifications.isEmpty {
+                        Text("profile.no_notifications")
+                            .font(.system(size: 22, weight: .heavy))
+                            .padding(.horizontal, FullScreenMetrics.margin)
+                    }
+                    ForEach(vm.notifications) { notif in
+                        linked(notif).padding(.horizontal, FullScreenMetrics.margin)
+                    }
+                }
+            }
+        )
+    }
+
+    /// The page takes its colour from the newest notification.
+    private var newestPicture: String? {
+        for notif in vm.notifications {
+            switch notif.kind.iconImage {
+            case .avatar(let url), .cover(let url): return url
+            case nil: continue
+            }
+        }
+        return nil
+    }
+    #endif
 
     // MARK: - Filter bar
 
@@ -108,24 +172,7 @@ struct NotificationsView: View {
             ScrollView {
                 LazyVStack(spacing: 8) {
                     ForEach(vm.notifications) { notif in
-                        Group {
-                            if isTappable(notif) {
-                                NavigationLink {
-                                    destinationView(for: notif)
-                                } label: {
-                                    notificationRow(notif)
-                                }
-                                .buttonStyle(.plain)
-                            } else if let url = notif.kind.externalURL {
-                                Button { openURL(url) } label: {
-                                    notificationRow(notif)
-                                }
-                                .buttonStyle(.plain)
-                            } else {
-                                notificationRow(notif)
-                            }
-                        }
-                        .padding(.horizontal, 12)
+                        linked(notif).padding(.horizontal, 12)
                     }
                 }
                 .padding(.vertical, 10)
@@ -136,6 +183,25 @@ struct NotificationsView: View {
     }
 
     // MARK: - Row
+
+    @ViewBuilder
+    private func linked(_ notif: ProviderNotification) -> some View {
+        if isTappable(notif) {
+            NavigationLink {
+                destinationView(for: notif)
+            } label: {
+                notificationRow(notif)
+            }
+            .buttonStyle(.plain)
+        } else if let url = notif.kind.externalURL {
+            Button { openURL(url) } label: {
+                notificationRow(notif)
+            }
+            .buttonStyle(.plain)
+        } else {
+            notificationRow(notif)
+        }
+    }
 
     @ViewBuilder
     private func notificationIcon(_ notif: ProviderNotification) -> some View {
@@ -186,11 +252,11 @@ struct NotificationsView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 bodyText(for: notif)
-                    .font(.subheadline)
-                    .lineLimit(3)
+                    .font(usesFullScreen ? .system(size: 17) : .subheadline)
+                    .lineLimit(usesFullScreen ? 4 : 3)
                     .multilineTextAlignment(.leading)
                 Text(notif.createdAt.toTimeAgo())
-                    .font(.caption2)
+                    .font(usesFullScreen ? .system(size: 14, weight: .medium) : .caption2)
                     .foregroundStyle(.secondary)
             }
 
@@ -204,8 +270,9 @@ struct NotificationsView: View {
                     .font(.caption2).foregroundStyle(.tertiary)
             }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color.secondary.opacity(0.07)))
+        .padding(usesFullScreen ? 0 : 12)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color.secondary.opacity(usesFullScreen ? 0 : 0.07)))
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder

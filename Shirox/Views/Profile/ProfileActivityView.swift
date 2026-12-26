@@ -4,6 +4,8 @@ struct ProfileActivityView: View {
     @ObservedObject var vm: ProfileViewModel
     let userId: Int
     var topContent: AnyView?
+    /// On the full-screen page: plain rows that scroll with it instead of a list of cards.
+    var isFullScreen = false
     @State private var selectedActivity: UserActivity?
     @State private var showCompose = false
     /// The compose button its sheet grows out of.
@@ -44,13 +46,15 @@ struct ProfileActivityView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            feedPicker
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-
-            Divider().opacity(0.4)
-
-            content
+            #if os(iOS)
+            if isFullScreen {
+                fullScreenContent
+            } else {
+                listContent
+            }
+            #else
+            listContent
+            #endif
         }
         .task {
             if vm.activity.isEmpty {
@@ -74,7 +78,7 @@ struct ProfileActivityView: View {
             AniListDetailView(mediaId: mid)
         }
         .overlay(alignment: .bottomTrailing) {
-            if !isMAL && isOwnProfile {
+            if !isMAL && isOwnProfile && !isFullScreen {
                 Button { showCompose = true } label: {
                     IconView("square.and.pencil")
                         .font(.title3.weight(.semibold))
@@ -109,14 +113,58 @@ struct ProfileActivityView: View {
         }
     }
 
+    private var feeds: [ActivityFeed] {
+        ActivityFeed.allCases.filter { feed in
+            if isMAL { return feed == .mine }
+            if !isOwnProfile { return feed != .following }
+            return true
+        }
+    }
+
+    @ViewBuilder
+    private var listContent: some View {
+        feedPicker
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+
+        Divider().opacity(0.4)
+
+        content
+    }
+
+    #if os(iOS)
+    private var fullScreenContent: some View {
+        LazyVStack(alignment: .leading, spacing: 26) {
+            HStack(spacing: 6) {
+                if feeds.count > 1 {
+                    FullScreenSubTabs(options: feeds.map { (id: $0, title: $0.label) }, selection: vm.activityFeed) { feed in
+                        Task { await vm.loadActivity(userId: userId, feed: feed) }
+                    }
+                }
+                if !isMAL && isOwnProfile {
+                    FullScreenOptionButton(icon: "square.and.pencil", label: String(localized: "profile.new_status")) { showCompose = true }
+                        .zoomSource("compose", in: composeZoom, cornerRadius: 22)
+                }
+            }
+            if vm.isLoadingActivity && vm.activity.isEmpty {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 180)
+            } else if vm.activity.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("profile.no_activity").font(.system(size: 22, weight: .heavy))
+                    Text(emptyText).font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                }
+                .padding(.top, 8)
+            } else {
+                ForEach(vm.activity) { activityCard($0) }
+                if vm.hasNextActivityPage { loadMoreButton }
+            }
+        }
+        .padding(.horizontal, FullScreenMetrics.margin)
+    }
+    #endif
+
     private var feedPicker: some View {
         HStack(spacing: 6) {
-            let feeds = ActivityFeed.allCases.filter { feed in
-                if isMAL { return feed == .mine }
-                if !isOwnProfile { return feed != .following }
-                return true
-            }
-            
             ForEach(feeds) { feed in
                 let selected = vm.activityFeed == feed
                 Button {
@@ -171,19 +219,7 @@ struct ProfileActivityView: View {
                 }
 
                 if vm.hasNextActivityPage {
-                    Button {
-                        Task { await vm.loadActivity(userId: userId, loadMore: true) }
-                    } label: {
-                        HStack {
-                            Spacer()
-                            if vm.isLoadingActivity {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                Text("profile.load_more").font(.subheadline.weight(.medium))
-                            }
-                            Spacer()
-                        }
-                    }
+                    loadMoreButton
                     .padding(.vertical, 10)
                     #if !os(tvOS)
                     .listRowSeparator(.hidden)
@@ -194,6 +230,22 @@ struct ProfileActivityView: View {
             .softScrollEdges()
             .listStyle(.plain)
             .circleRefreshable { await vm.loadActivity(userId: userId) }
+        }
+    }
+
+    private var loadMoreButton: some View {
+        Button {
+            Task { await vm.loadActivity(userId: userId, loadMore: true) }
+        } label: {
+            HStack {
+                Spacer()
+                if vm.isLoadingActivity {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text("profile.load_more").font(.subheadline.weight(.medium))
+                }
+                Spacer()
+            }
         }
     }
 
@@ -251,15 +303,15 @@ struct ProfileActivityView: View {
                             let poster = media?.coverImage?.large ?? media.flatMap { malPosters[$0.id] }
                             if let img = poster {
                                 CachedAsyncImage(urlString: img)
-                                    .frame(width: 48, height: 66)
-                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                                    .frame(width: isFullScreen ? 76 : 48, height: isFullScreen ? 108 : 66)
+                                    .clipShape(RoundedRectangle(cornerRadius: isFullScreen ? 10 : 6))
                             }
                             VStack(alignment: .leading, spacing: 4) {
                                 CardTitle(media?.displayTitle ?? "")
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(isFullScreen ? .system(size: 19, weight: .bold) : .subheadline.weight(.semibold))
                                     .multilineTextAlignment(.leading)
                                 Text(verbatim: "\(status.capitalized) \(progress ?? "")")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(isFullScreen ? .system(size: 15, weight: .medium) : .caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                         }
@@ -303,10 +355,10 @@ struct ProfileActivityView: View {
                 }
             }
         }
-        .padding(12)
+        .padding(isFullScreen ? 0 : 12)
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .fill(Color.secondary.opacity(0.08))
+                .fill(Color.secondary.opacity(isFullScreen ? 0 : 0.08))
         )
         .task(id: item.id) {
             // Lazily fetch the MAL poster for this row (history feed carries no art).

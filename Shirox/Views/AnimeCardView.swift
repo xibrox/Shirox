@@ -2,8 +2,17 @@ import SwiftUI
 
 struct AnimeCardView: View {
     let item: SearchItem
+    @Environment(\.usesFullScreenGrid) private var isCompact
 
     var body: some View {
+        if isCompact {
+            CompactPosterCard(title: item.title) { CachedAsyncImage(urlString: item.image) }
+        } else {
+            large
+        }
+    }
+
+    private var large: some View {
         Color.clear
             .aspectRatio(2 / 3, contentMode: .fit)
             .overlay(

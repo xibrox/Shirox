@@ -37,6 +37,12 @@ struct ActivityDetailView: View {
     @State private var showLikesForReply: ReplyLikeTarget?
 
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var usesFullScreen: Bool {
+        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+    }
 
     // Navigation
     @State private var targetUserId: Int?
@@ -61,39 +67,22 @@ struct ActivityDetailView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    activityHeader
-                        .padding(14)
-
-                    Divider().padding(.horizontal, 14)
-
-                    repliesSection
-                        .padding(.horizontal, 14)
-                        .padding(.top, 12)
-                }
+        Group {
+            if usesFullScreen {
+                #if os(iOS)
+                fullScreenPage
+                #endif
+            } else {
+                plainPage
             }
-            .softScrollEdges()
-            
-            replyComposer
-                .padding(14)
-                .padding(.bottom, 12)
         }
-        .navigationTitle("shared.activity")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("common.done") { dismiss() }
             }
         }
         .task {
-            async let replies: () = loadReplies()
-            async let likes: () = loadLikePreview()
-            async let full: () = loadFullActivity()
-            _ = await (replies, likes, full)
+            await loadAll()
         }
         .adaptiveSheet(item: $targetUserId) { uid in
             ProfileView(userId: uid, username: targetUsername ?? String(localized: "common.profile"), avatarURL: nil)
@@ -147,6 +136,162 @@ struct ActivityDetailView: View {
                 .macSheetFrame()
 
                 #endif
+        }
+    }
+
+    private var plainPage: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    activityHeader
+                        .padding(14)
+
+                    Divider().padding(.horizontal, 14)
+
+                    repliesSection
+                        .padding(.horizontal, 14)
+                        .padding(.top, 12)
+                }
+            }
+            .softScrollEdges()
+            
+            replyComposer
+                .padding(14)
+                .padding(.bottom, 12)
+        }
+        .navigationTitle("shared.activity")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+
+    #if os(iOS)
+    // MARK: - Full-screen layout
+
+    private var fullScreenPage: some View {
+        let name = activity.user?.name ?? String(localized: "shared.unknown")
+        var media: ActivityMedia?
+        if case .list(let entry) = activity { media = entry.media }
+        let cover = media?.coverImage?.best
+        return FullScreenSocialPage(
+            title: media?.displayTitle ?? name,
+            imageURL: cover ?? activity.user?.avatar?.large,
+            isBlurred: cover == nil,
+            share: cover == nil ? 0.34 : 0.56,
+            onRefresh: { await loadAll() },
+            heading: {
+                if case .list(let entry) = activity {
+                    Button { targetMediaId = entry.media?.id } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            FullScreenSocialTitle(text: entry.media?.displayTitle ?? "")
+                                .lineLimit(3)
+                            StatusLine(text: "\(entry.status?.capitalized ?? "") \(entry.progress ?? "")")
+                        }
+                        .multilineTextAlignment(.leading)
+                        .contentShape(Rectangle())
+                    }
+                    .pressable(scale: 0.98)
+                } else {
+                    Button { openAuthor() } label: {
+                        VStack(alignment: .leading, spacing: 12) {
+                            CachedAsyncImage(urlString: activity.user?.avatar?.large ?? "")
+                                .frame(width: 72, height: 72)
+                                .clipShape(Circle())
+                            FullScreenSocialTitle(text: name).lineLimit(1)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .pressable(scale: 0.98)
+                }
+            },
+            content: { _ in
+                VStack(alignment: .leading, spacing: 20) {
+                    if case .text(let status) = activity {
+                        MarkdownText(text: status.text ?? "", font: .system(size: 17))
+                            .contextMenu { deleteActivityButton }
+                        Text(activity.createdAt.toTimeAgo())
+                            .font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
+                    } else {
+                        Button { openAuthor() } label: { author(name) }.buttonStyle(.plain)
+                    }
+                    HStack(spacing: 20) {
+                        likeButton
+                        if !likePreviewUsers.isEmpty { likesPreviewRow }
+                    }
+                    VStack(alignment: .leading, spacing: 18) {
+                        Text("profile.comments")
+                            .font(.system(size: 22, weight: .heavy))
+                            .tracking(-0.4)
+                            .accessibilityAddTraits(.isHeader)
+                        if isLoadingReplies {
+                            ProgressView().frame(maxWidth: .infinity)
+                        } else if replies.isEmpty {
+                            Text("profile.no_comments_yet")
+                                .font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                        } else {
+                            ForEach(replies) { replyRow($0) }
+                        }
+                    }
+                    .padding(.top, 8)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, FullScreenMetrics.margin)
+            }
+        )
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            composerField
+                .padding(.leading, 18)
+                .padding(.trailing, 8)
+                .padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .environment(\.colorScheme, .dark)
+        }
+    }
+
+    private func openAuthor() {
+        targetUsername = activity.user?.name
+        targetUserId = activity.user?.id
+    }
+
+    private func author(_ name: String) -> some View {
+        HStack(spacing: 12) {
+            CachedAsyncImage(urlString: activity.user?.avatar?.large ?? "")
+                .frame(width: 44, height: 44)
+                .clipShape(Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.system(size: 17, weight: .bold))
+                Text(activity.createdAt.toTimeAgo())
+                    .font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        .contextMenu { deleteActivityButton }
+    }
+
+    /// What was done with the title, in its artwork's colour.
+    private struct StatusLine: View {
+        let text: String
+        @Environment(\.artworkTint) private var tint
+
+        var body: some View {
+            Text(verbatim: text)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(tint?.accent ?? .white)
+        }
+    }
+    #endif
+
+    @ViewBuilder
+    private var deleteActivityButton: some View {
+        if activity.user?.id == currentUserId {
+            Button(role: .destructive) {
+                confirmDeleteActivity = true
+            } label: {
+                Label("common.delete", icon: "trash")
+            }
         }
     }
 
@@ -213,15 +358,7 @@ struct ActivityDetailView: View {
             }
             .padding(.top, 2)
         }
-        .contextMenu {
-            if activity.user?.id == currentUserId {
-                Button(role: .destructive) {
-                    confirmDeleteActivity = true
-                } label: {
-                    Label("common.delete", icon: "trash")
-                }
-            }
-        }
+        .contextMenu { deleteActivityButton }
     }
 
     private var likesPreviewRow: some View {
@@ -375,31 +512,42 @@ struct ActivityDetailView: View {
     private var replyComposer: some View {
         VStack(spacing: 8) {
             Divider()
-            HStack(alignment: .bottom, spacing: 10) {
-                TextField("profile.add_a_comment", text: $replyText)
-                    .font(.callout)
-                    .lineLimit(5)
-                    .padding(.vertical, 6)
+            composerField
+        }
+    }
 
-                Button {
-                    Task { await postReply() }
-                } label: {
-                    if isPosting {
-                        ProgressView().scaleEffect(0.8).frame(width: 32, height: 32)
-                    } else {
-                        IconView("paperplane.fill")
-                            .font(.title3)
-                            .foregroundStyle(replyText.trimmingCharacters(in: .whitespaces).isEmpty
-                                ? .secondary : Color.accentColor)
-                            .frame(width: 32, height: 32)
-                    }
+    private var composerField: some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            TextField("profile.add_a_comment", text: $replyText)
+                .font(.callout)
+                .lineLimit(5)
+                .padding(.vertical, 6)
+
+            Button {
+                Task { await postReply() }
+            } label: {
+                if isPosting {
+                    ProgressView().scaleEffect(0.8).frame(width: 32, height: 32)
+                } else {
+                    IconView("paperplane.fill")
+                        .font(.title3)
+                        .foregroundStyle(replyText.trimmingCharacters(in: .whitespaces).isEmpty
+                            ? .secondary : Color.accentColor)
+                        .frame(width: 32, height: 32)
                 }
-                .disabled(replyText.trimmingCharacters(in: .whitespaces).isEmpty || isPosting)
             }
+            .disabled(replyText.trimmingCharacters(in: .whitespaces).isEmpty || isPosting)
         }
     }
 
     // MARK: - Actions
+
+    private func loadAll() async {
+        async let replies: () = loadReplies()
+        async let likes: () = loadLikePreview()
+        async let full: () = loadFullActivity()
+        _ = await (replies, likes, full)
+    }
 
     private func loadFullActivity() async {
         if let full = try? await AniListSocialService.shared.fetchActivityById(id: activity.id) {

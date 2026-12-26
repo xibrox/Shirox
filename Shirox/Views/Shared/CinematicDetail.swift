@@ -10,6 +10,8 @@ enum DetailLayoutSetting {
     /// An iPhone's Home, detail pages and Library: on by default; off brings back the banner,
     /// the poster-and-list pages and the list.
     static let fullScreenKey = "fullScreenLayout"
+    /// Upcoming as a calendar, on by default; off steps through this week a day at a time.
+    static let scheduleCalendarKey = "scheduleCalendar"
 
     /// Whether this device has the room for either; a phone never shows the switches.
     static var isOffered: Bool {

@@ -68,6 +68,7 @@ final class SearchBrowseViewModel: ObservableObject {
 
 struct SearchBrowseView: View {
     @StateObject private var vm = SearchBrowseViewModel()
+    @Environment(\.usesFullScreenGrid) private var isFullScreen
     let columns: [GridItem]
     /// Previous searches, newest first. Shown above the grid rather than on a screen of their
     /// own: as a full-height list they replaced everything else, so once you had searched even
@@ -91,9 +92,8 @@ struct SearchBrowseView: View {
                     )
                     .padding(.top, 40)
                 } else if vm.results.isEmpty && vm.isLoading {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 60)
+                    CardGridLoading()
+                        .padding(.top, isFullScreen ? 0 : 60)
                 } else if vm.results.isEmpty {
                     // Distinguish the two very different reasons the grid can be empty: a genre
                     // nobody matched, versus nothing coming back at all — which is never a real
@@ -112,6 +112,9 @@ struct SearchBrowseView: View {
             }
             .padding(.top, 4)
         }
+        // In the middle of a page of filters, not a page of its own.
+        .environment(\.usesFullScreenStates, false)
+        .fullScreenGridGround(vm.results.first?.coverImage.thumb)
         .task { if vm.results.isEmpty { vm.reload() } }
     }
 
@@ -178,7 +181,7 @@ struct SearchBrowseView: View {
 
     @ViewBuilder
     private var grid: some View {
-        LazyVGrid(columns: columns, spacing: 12) {
+        CardGrid(columns: columns) {
             ForEach(vm.results) { media in
                 CardLink {
                     AniListDetailView(mediaId: media.id, preloadedMedia: media)
@@ -188,7 +191,6 @@ struct SearchBrowseView: View {
                 .onAppear { vm.loadMoreIfNeeded(currentItem: media) }
             }
         }
-        .padding(.horizontal, 16)
         .padding(.top, 4)
 
         if vm.isLoading && !vm.results.isEmpty {
@@ -256,6 +258,7 @@ struct FilterChip: View {
     let title: String
     let selected: Bool
     let action: () -> Void
+    @Environment(\.usesFullScreenGrid) private var isFullScreen
 
     private var platformBackground: Color {
         #if os(iOS)
@@ -269,14 +272,29 @@ struct FilterChip: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(selected ? AnyShapeStyle(platformBackground) : AnyShapeStyle(Color.primary))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(selected ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Color.secondary.opacity(0.12)),
-                            in: Capsule())
+            if isFullScreen { word } else { capsule }
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// Like the tabs of the full-screen pages.
+    private var word: some View {
+        Text(title)
+            .font(.system(size: 16, weight: .bold))
+            .foregroundStyle(.white.opacity(selected ? 1 : 0.55))
+            .padding(.trailing, 12)
+            .frame(height: 44)
+            .contentShape(Rectangle())
+    }
+
+    private var capsule: some View {
+        Text(title)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(selected ? AnyShapeStyle(platformBackground) : AnyShapeStyle(Color.primary))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(selected ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Color.secondary.opacity(0.12)),
+                        in: Capsule())
     }
 }

@@ -136,9 +136,13 @@ final class UpcomingCalendarViewModel: ObservableObject {
     /// The source asked for last; a load for any other has been overtaken.
     private var wanted: Source?
 
-    /// How far ahead to look. A week is what people plan around, and it keeps the request to a
-    /// single page.
+    /// How far ahead to look at first. A week is what people plan around, and it keeps the request
+    /// small; the calendar's other weeks come with `loadLater`.
     private static let window = 7
+    /// The day the schedule is known up to, not counting it. nil before the first load.
+    @Published private(set) var loadedUntil: Date?
+    /// Why the calendar's later weeks aren't here.
+    @Published private(set) var laterError: String?
 
     init(discovery: DiscoverySource? = nil) {
         let discovery = discovery ?? .shared
@@ -157,6 +161,7 @@ final class UpcomingCalendarViewModel: ObservableObject {
             // Another kind's schedule never stands in for this one's.
             all = []
             libraryIDs = []
+            loadedUntil = nil
             rebuild()
         }
         wanted = source
@@ -165,17 +170,84 @@ final class UpcomingCalendarViewModel: ObservableObject {
         defer { if wanted == source { isLoading = false } }
 
         do {
-            let schedule = try await fetchSchedule(source)
+            let start = Date()
+            // Whole days: today and the six after it.
+            let end = Self.day(Self.window, after: start)
+            let schedule = try await fetchSchedule(source, from: start, to: end)
             // Best effort: the schedule is still useful signed out, the filter just isn't.
             let library = await fetchLibraryIDs(source)
             guard wanted == source else { return }
             all = schedule
             libraryIDs = library
+            loadedUntil = end
+            laterError = nil
             rebuild()
         } catch {
             guard wanted == source else { return }
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Loads the schedule unless it's here already, as when coming back from a title's page, and
+    /// with the calendar showing the weeks after the first.
+    func open(withCalendar: Bool) async {
+        if wanted != source || loadedUntil == nil { await load() }
+        if withCalendar { await loadLater() }
+    }
+
+    /// The rest of the calendar, a week at a time: AniList sends a week as several pages, and
+    /// each week shows as soon as it's here.
+    private func loadLater() async {
+        let source = source
+        laterError = nil
+        guard let last = Self.calendarDays().last.map({ Self.day(1, after: $0) }) else { return }
+        while wanted == source, !Task.isCancelled, let from = loadedUntil, from < last {
+            let to = min(Self.day(7, after: from), last)
+            do {
+                let more = try await fetchSchedule(source, from: from, to: to)
+                // Refreshed or switched to another source meanwhile.
+                guard wanted == source, loadedUntil == from else { return }
+                let known = Set(all.map(\.id))
+                all += more.filter { !known.contains($0.id) }
+                loadedUntil = to
+                rebuild()
+            } catch {
+                if wanted == source, !Task.isCancelled { laterError = error.localizedDescription }
+                return
+            }
+        }
+    }
+
+    nonisolated private static func day(_ count: Int, after date: Date, calendar: Calendar = .current) -> Date {
+        calendar.date(byAdding: .day, value: count, to: calendar.startOfDay(for: date)) ?? date
+    }
+
+    /// The calendar's days: five whole weeks from the start of this one.
+    nonisolated static func calendarDays(now: Date = Date(), calendar: Calendar = .current) -> [Date] {
+        guard let start = calendar.dateInterval(of: .weekOfYear, for: now)?.start else { return [] }
+        return (0..<35).map { day($0, after: start, calendar: calendar) }
+    }
+
+    /// When a weekly slot next airing at `next` airs in `[start, end)`; nil when it doesn't.
+    nonisolated static func weeklySlot(_ next: Date, from start: Date, to end: Date) -> Date? {
+        let week: TimeInterval = 7 * 24 * 60 * 60
+        let weeks = max((start.timeIntervalSince(next) / week).rounded(.up), 0)
+        let slot = next.addingTimeInterval(weeks * week)
+        return slot < end ? slot : nil
+    }
+
+    /// The title a day of the calendar shows: one the viewer follows, then the most watched, then
+    /// the best rated.
+    func highlight(_ entries: [AiringEpisode]) -> AiringEpisode? {
+        entries.first(where: inLibrary)
+            ?? entries.filter { $0.rank != nil }.min { ($0.rank ?? 0) < ($1.rank ?? 0) }
+            ?? entries.max { ($0.media.averageScore ?? 0) < ($1.media.averageScore ?? 0) }
+    }
+
+    /// The days from today to a week on, which the day pages step through by weekday.
+    var week: [(date: Date, episodes: [AiringEpisode])] {
+        let end = Self.day(Self.window, after: Date())
+        return days.filter { $0.date < end }
     }
 
     /// Whichever schedule the source can give.
@@ -185,19 +257,19 @@ final class UpcomingCalendarViewModel: ObservableObject {
     /// each airing show rather than a numbered episode — less precise, but the same question
     /// answered, and far better than the feature being invisible on half the accounts. Simkl's
     /// calendar has each airing's time and episode, for shows and movies as well as anime.
-    private func fetchSchedule(_ source: Source) async throws -> [AiringEpisode] {
-        let start = Date()
-        guard let end = Calendar.current.date(byAdding: .day, value: Self.window, to: start) else { return [] }
-
+    private func fetchSchedule(_ source: Source, from start: Date, to end: Date) async throws -> [AiringEpisode] {
         switch source {
         case .mal:
             return try await MALOfficialDiscoveryService.shared
                 .airingSchedule(within: Self.window)
-                .map { entry in
-                    AiringEpisode(
+                .compactMap { entry in
+                    // shortcut: MyAnimeList doesn't say when a show ends, so its slot repeats in
+                    // every later week; leave finished ones out if it ever gives an end date.
+                    guard let airsAt = Self.weeklySlot(entry.airsAt, from: start, to: end) else { return nil }
+                    return AiringEpisode(
                         media: MALOfficialDiscoveryService.shared.mapToMedia(entry.node),
                         episode: nil,
-                        airingAt: entry.airsAt
+                        airingAt: airsAt
                     )
                 }
         case .anilist:
@@ -233,6 +305,15 @@ final class UpcomingCalendarViewModel: ObservableObject {
             }
             return Set(entries?.map(\.id) ?? [])
         }
+    }
+
+    var episodesByDay: [Date: [AiringEpisode]] {
+        Dictionary(days.map { ($0.date, $0.episodes) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The day the calendar has open: the one picked, or the first with anything on it.
+    func calendarDay(_ picked: Date?) -> Date {
+        picked ?? days.first?.date ?? Calendar.current.startOfDay(for: Date())
     }
 
     var canFilterByLibrary: Bool { !libraryIDs.isEmpty }
@@ -272,7 +353,7 @@ final class UpcomingCalendarViewModel: ObservableObject {
     }
 }
 
-/// A week of upcoming episodes, grouped by day.
+/// The upcoming episodes: a calendar of five weeks, or this week a day at a time.
 ///
 /// AniList carries an exact timestamp per episode. MyAnimeList carries a recurring weekly slot
 /// in Japan Standard Time, resolved here into the next actual broadcast — so its rows say "next
@@ -282,6 +363,11 @@ struct UpcomingCalendarView: View {
     @StateObject private var vm = UpcomingCalendarViewModel()
     /// The day on screen; nil until one is picked: the first then.
     @State private var selectedDay: Date?
+    #if os(tvOS)
+    private let showsCalendar = false
+    #else
+    @AppStorage(DetailLayoutSetting.scheduleCalendarKey) private var showsCalendar = true
+    #endif
     #if os(iOS)
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -294,17 +380,20 @@ struct UpcomingCalendarView: View {
     /// A page pushed onto Home's navigation, so the back button closes it.
     var body: some View {
         Group {
-            if vm.isLoading && vm.days.isEmpty {
+            if showsCalendar {
+                // There from the start: its days fill in as they load.
+                schedule
+            } else if vm.isLoading && vm.week.isEmpty {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                     .fullScreenState()
-            } else if let errorMessage = vm.errorMessage, vm.days.isEmpty {
+            } else if let errorMessage = vm.errorMessage, vm.week.isEmpty {
                 ContentUnavailableView(
                     "common.couldnt_load",
                     systemImage: "exclamationmark.triangle",
                     description: Text(errorMessage)
                 )
                 .fullScreenState()
-            } else if vm.days.isEmpty {
+            } else if vm.week.isEmpty {
                 ContentUnavailableView(
                     LocalizedStringKey(vm.emptyTitle),
                     systemImage: "calendar",
@@ -312,17 +401,7 @@ struct UpcomingCalendarView: View {
                 )
                 .fullScreenState()
             } else {
-                #if os(tvOS)
-                list
-                #elseif os(iOS)
-                if usesFullScreen {
-                    FullScreenSchedule(days: vm.days, selectedDay: $selectedDay) { await vm.load() }
-                } else {
-                    dayPage
-                }
-                #else
-                dayPage
-                #endif
+                schedule
             }
         }
         .navigationTitle("shared.upcoming")
@@ -346,6 +425,16 @@ struct UpcomingCalendarView: View {
                     #endif
                 }
             }
+            #if !os(tvOS)
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.25)) { showsCalendar.toggle() }
+                } label: {
+                    Label("shared.calendar", icon: showsCalendar ? "list.bullet" : "calendar")
+                }
+                .accessibilityAddTraits(showsCalendar ? .isSelected : [])
+            }
+            #endif
             ToolbarItem(placement: .primaryAction) {
                 if vm.canFilterByLibrary {
                     Button {
@@ -356,7 +445,37 @@ struct UpcomingCalendarView: View {
                 }
             }
         }
-        .task(id: vm.simklKind) { await vm.load() }
+        .task(id: LoadID(kind: vm.simklKind, showsCalendar: showsCalendar)) {
+            await vm.open(withCalendar: showsCalendar)
+        }
+    }
+
+    @ViewBuilder private var schedule: some View {
+        #if os(tvOS)
+        list
+        #elseif os(iOS)
+        if usesFullScreen {
+            if showsCalendar {
+                FullScreenScheduleCalendar(vm: vm, selectedDay: $selectedDay) { await refresh() }
+            } else {
+                FullScreenSchedule(days: vm.week, selectedDay: $selectedDay) { await refresh() }
+            }
+        } else {
+            dayPage
+        }
+        #else
+        dayPage
+        #endif
+    }
+
+    private struct LoadID: Hashable {
+        let kind: MediaKind
+        let showsCalendar: Bool
+    }
+
+    private func refresh() async {
+        await vm.load()
+        await vm.open(withCalendar: showsCalendar)
     }
 
     #if os(tvOS)
@@ -412,11 +531,45 @@ struct UpcomingCalendarView: View {
     // MARK: - A day at a time
 
     private var current: (date: Date, episodes: [AiringEpisode])? {
-        vm.days.first { $0.date == selectedDay } ?? vm.days.first
+        vm.week.first { $0.date == selectedDay } ?? vm.week.first
+    }
+
+    /// The calendar with the picked day's broadcasts as cards under it.
+    private var calendarPage: some View {
+        let day = vm.calendarDay(selectedDay)
+        let entries = vm.days.first { $0.date == day }?.episodes ?? []
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                ScheduleCalendar(days: UpcomingCalendarViewModel.calendarDays(), episodes: vm.episodesByDay, selected: day,
+                                 cellRatio: 1, highlight: vm.highlight) { picked in
+                    withAnimation(.easeInOut(duration: 0.2)) { selectedDay = picked }
+                }
+                .frame(maxWidth: 620)
+                .frame(maxWidth: .infinity)
+                ScheduleDayHeading(day: day, count: entries.count)
+                if entries.isEmpty {
+                    ScheduleDayStatus(vm: vm, day: day).frame(maxWidth: .infinity)
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 12)], spacing: 10) {
+                    ForEach(entries) { entry in
+                        link(entry) { card(entry) }
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .softScrollEdges()
+        #if os(iOS)
+        .refreshable { await refresh() }
+        #endif
+    }
+
+    @ViewBuilder private var dayPage: some View {
+        if showsCalendar { calendarPage } else { weekPage }
     }
 
     /// The week along the top; the day's next broadcast large, the others as cards under it.
-    private var dayPage: some View {
+    private var weekPage: some View {
         ScrollView {
             if let current {
                 LazyVStack(alignment: .leading, spacing: 12) {
@@ -437,13 +590,13 @@ struct UpcomingCalendarView: View {
         .softScrollEdges()
         .safeAreaInset(edge: .top, spacing: 0) { weekStrip }
         #if os(iOS)
-        .refreshable { await vm.load() }
+        .refreshable { await refresh() }
         #endif
     }
 
     private var weekStrip: some View {
         HStack(spacing: 4) {
-            ForEach(vm.days, id: \.date) { day in
+            ForEach(vm.week, id: \.date) { day in
                 let isOn = day.date == current?.date
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) { selectedDay = day.date }

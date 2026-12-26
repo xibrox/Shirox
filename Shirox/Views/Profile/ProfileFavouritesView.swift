@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ProfileFavouritesView: View {
     let favourites: [Media]?
+    /// The full-screen page's width: the favourites are a poster wall there.
+    var wallWidth: CGFloat?
 
     @State private var targetMediaId: Int?
 
@@ -14,23 +16,52 @@ struct ProfileFavouritesView: View {
     var body: some View {
         Group {
             if let anime = favourites, !anime.isEmpty {
-                LazyVGrid(columns: columns, spacing: 16) {
-                    ForEach(anime) { media in
-                        Button {
-                            targetMediaId = media.id
-                        } label: {
-                            AniListCardView(media: media)
-                        }
-                        .buttonStyle(PressStyle())
-                    }
+                #if os(iOS)
+                if let wallWidth {
+                    wall(anime, width: wallWidth)
+                } else {
+                    grid(anime)
                 }
-                .padding(16)
+                #else
+                grid(anime)
+                #endif
             } else {
                 ContentUnavailableView("profile.no_favourites", systemImage: "heart.slash")
+                    .frame(minHeight: wallWidth == nil ? nil : 260)
             }
         }
         .adaptiveSheet(item: $targetMediaId) { mid in
             AniListDetailView(mediaId: mid)
         }
     }
+
+    private func grid(_ anime: [Media]) -> some View {
+        LazyVGrid(columns: columns, spacing: 16) {
+            ForEach(anime) { media in
+                Button {
+                    targetMediaId = media.id
+                } label: {
+                    AniListCardView(media: media)
+                }
+                .buttonStyle(PressStyle())
+            }
+        }
+        .padding(16)
+    }
+
+    #if os(iOS)
+    private func wall(_ anime: [Media], width: CGFloat) -> some View {
+        PosterWall(items: anime, id: \.id, width: width) { media, size, isLead in
+            Button { targetMediaId = media.id } label: {
+                PosterWallTile(title: media.title.displayTitle,
+                               imageURL: media.coverImage.extraLarge ?? media.coverImage.large ?? "",
+                               tvdbID: media.usesTVDBArtwork ? (media.id, media.provider) : nil,
+                               size: size, isLead: isLead,
+                               progressText: media.averageScore.map { "\($0)%" } ?? "", fraction: nil)
+            }
+            .buttonStyle(FullScreenPageStyle())
+            .fullTitleContextMenu(media.title.displayTitle)
+        }
+    }
+    #endif
 }

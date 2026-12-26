@@ -152,7 +152,7 @@ struct SettingsBackupSection: BackupSection {
         "autoRotateForcedLandscape",
         "librarySortAscending", "playerLiquidGlass", "rateOnFinish", "playerSpatialAudio", "playerPlayInBackground",
         "readerLiquidGlass", "readerPageCurl", "readerPortraitOnly", "readerTapZones", "readerTapZonesReversed", "skipReWatchTracking", "useDefaultExtension",
-        "dataSaverEnabled", "gooeyRefresh", DetailLayoutSetting.fullScreenKey, AppTab.hideLabelsKey, AppTab.minimizeKey,
+        "dataSaverEnabled", "gooeyRefresh", DetailLayoutSetting.fullScreenKey, DetailLayoutSetting.scheduleCalendarKey, AppTab.hideLabelsKey, AppTab.minimizeKey,
         "discordPresenceEnabled", "discordShowsCover", "discordShowsDetails"
     ]
 

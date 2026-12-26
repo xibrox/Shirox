@@ -113,6 +113,7 @@ final class SimklBrowseViewModel: ObservableObject {
 struct SimklBrowseView: View {
     @StateObject private var vm = SimklBrowseViewModel()
     @ObservedObject private var discovery = DiscoverySource.shared
+    @Environment(\.usesFullScreenGrid) private var isFullScreen
     let columns: [GridItem]
     var recentSearches: [String] = []
     var onSelectRecent: (String) -> Void = { _ in }
@@ -133,9 +134,8 @@ struct SimklBrowseView: View {
                                            description: Text(message))
                         .padding(.top, 40)
                 } else if vm.titles.isEmpty && vm.isLoading {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 60)
+                    CardGridLoading()
+                        .padding(.top, isFullScreen ? 0 : 60)
                 } else if vm.titles.isEmpty {
                     ContentUnavailableView(
                         "simkl.nothing_here",
@@ -144,7 +144,7 @@ struct SimklBrowseView: View {
                                           ?? String(localized: "simkl.simkl_has_nothing_on_this")))
                         .padding(.top, 40)
                 } else {
-                    LazyVGrid(columns: columns, spacing: 12) {
+                    CardGrid(columns: columns) {
                         ForEach(vm.titles, id: \.uniqueId) { media in
                             CardLink {
                                 MediaDestination(media: media)
@@ -153,12 +153,14 @@ struct SimklBrowseView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 16)
                     .padding(.top, 4)
                 }
             }
             .padding(.top, 4)
         }
+        // In the middle of a page of filters, not a page of its own.
+        .environment(\.usesFullScreenStates, false)
+        .fullScreenGridGround(vm.titles.first?.coverImage.thumb)
         .task(id: "\(discovery.simklKind.rawValue)|\(vm.list(for: discovery.simklKind))") {
             await vm.load(kind: discovery.simklKind)
         }

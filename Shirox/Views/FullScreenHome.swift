@@ -79,9 +79,11 @@ struct FullScreenHome: View {
         ScrollView(showsIndicators: false) {
             LazyVStack(spacing: 0) {
                 ForEach(section.pages) { page in
-                    link(for: page) { FullScreenHomePage(page: page, isLoading: page.id == loadingReading, bottomInset: bottomInset) }
-                        .frame(width: size.width, height: size.height)
-                        .clipped()
+                    link(for: page) {
+                        FullScreenHomePage(page: page, isLoading: page.id == loadingReading, bottomInset: bottomInset, size: size,
+                                           isFirst: page.id == section.pages.first?.id, isLast: page.id == section.pages.last?.id)
+                    }
+                    .frame(width: size.width, height: size.height)
                 }
             }
             .background {
@@ -193,16 +195,22 @@ private struct FullScreenHomePage: View {
     let page: FullScreenHome.Page
     let isLoading: Bool
     let bottomInset: CGFloat
+    let size: CGSize
+    let isFirst: Bool
+    let isLast: Bool
 
     @State private var tint = ArtworkTint.neutral
 
     var body: some View {
         ZStack(alignment: .bottom) {
             FullScreenArtwork(imageURL: ownImageURL, tvdbID: tvdbID, tint: $tint)
-            LinearGradient(stops: [.init(color: tint.shade.opacity(0), location: 0.42),
-                                   .init(color: tint.shade.opacity(0.75), location: 0.68),
-                                   .init(color: tint.shade, location: 0.9)],
-                           startPoint: .top, endPoint: .bottom)
+                .overlay {
+                    LinearGradient(stops: [.init(color: tint.shade.opacity(0), location: 0.42),
+                                           .init(color: tint.shade.opacity(0.75), location: 0.68),
+                                           .init(color: tint.shade, location: 0.9)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+                .fillsOverscroll(size: size, top: isFirst, bottom: isLast ? size.height : nil)
             details
                 .padding(.leading, 24)
                 .padding(.trailing, 22)
@@ -346,6 +354,46 @@ struct FullScreenArtwork: View {
     }
 }
 
+/// Behind a full-screen page: a dim blur of its artwork. It's what shows past the last title, under
+/// the tab bar and when the page is pulled beyond its end, in place of plain black.
+struct ArtworkGround: View {
+    let imageURL: String
+
+    var body: some View {
+        Color(white: 0.08)
+            .overlay {
+                if !imageURL.isEmpty {
+                    CachedAsyncImage(urlString: imageURL)
+                        .id(imageURL)
+                        .transition(.opacity)
+                }
+            }
+            .clipped()
+            // `opaque` keeps the blur from fading out towards the screen's edges.
+            .blur(radius: 50, opaque: true)
+            .overlay(Color.black.opacity(0.5))
+            .animation(.easeInOut(duration: 0.4), value: imageURL)
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Artwork at the end of a page grows into the gap when the page is pulled past that end.
+    /// `top` for artwork that starts at the top of the screen; `bottom` is the screen's height, for
+    /// artwork that ends at its bottom.
+    func fillsOverscroll(size: CGSize, top: Bool = false, bottom screenHeight: CGFloat? = nil) -> some View {
+        GeometryReader { geo in
+            let frame = geo.frame(in: .global)
+            let above = top ? max(frame.minY, 0) : 0
+            let below = screenHeight.map { max($0 - frame.maxY, 0) } ?? 0
+            self.frame(width: size.width, height: size.height)
+                .scaleEffect(1 + (above + below) / max(size.height, 1), anchor: below > 0 ? .top : .bottom)
+        }
+        .frame(width: size.width, height: size.height)
+    }
+}
+
 /// The page dims a little under a finger; shrinking a whole screen would show its edges.
 struct FullScreenPageStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -402,10 +450,61 @@ struct DarkBars: ViewModifier {
     private func bars(_ content: Content) -> some View {
         if #available(iOS 16, *) {
             content
+                .background(DarkWindow(isOn: isActive))
                 .toolbarColorScheme(isOn ? .dark : nil, for: .navigationBar)
                 .toolbarColorScheme(isOn ? .dark : nil, for: .tabBar)
         } else {
             content
+        }
+    }
+}
+
+/// Dark glass in the bars. `toolbarColorScheme` turns their symbols white, but over bright artwork
+/// their glass goes by the window: in light mode it turned pale under the white symbols. So the
+/// window is dark while such a page shows, sheets over it included.
+private struct DarkWindow: UIViewControllerRepresentable {
+    let isOn: Bool
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) { controller.isOn = isOn }
+
+    final class Controller: UIViewController {
+        /// The pages keeping their window dark.
+        private static let holders = NSHashTable<Controller>.weakObjects()
+
+        var isOn = false { didSet { if isOn != oldValue { update() } } }
+        private var isOnScreen = false
+        private weak var window: UIWindow?
+
+        override func loadView() {
+            view = UIView()
+            view.isUserInteractionEnabled = false
+        }
+
+        // As a page starts to leave, not once it has: the next one shouldn't come in dark.
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            isOnScreen = true
+            update()
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            isOnScreen = false
+            update()
+        }
+
+        private func update() {
+            if isOn, isOnScreen { Self.holders.add(self) } else { Self.holders.remove(self) }
+            // Once the page taking over has had its say, so two dark ones in a row stay dark.
+            DispatchQueue.main.async { [self] in
+                guard let window = viewIfLoaded?.window ?? window else { return }
+                self.window = window
+                let isHeld = Self.holders.allObjects.contains { ($0.viewIfLoaded?.window ?? $0.window) === window }
+                let style = isHeld ? .dark : AppColorScheme.current.interfaceStyle
+                if window.overrideUserInterfaceStyle != style { window.overrideUserInterfaceStyle = style }
+            }
         }
     }
 }

@@ -29,8 +29,7 @@ struct BrowseView: View {
     var body: some View {
         Group {
             if vm.items.isEmpty && vm.isLoading {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                CardGridLoading()
             } else if vm.items.isEmpty, let error = vm.error {
                 ContentUnavailableView(
                     "common.couldnt_load",
@@ -44,7 +43,7 @@ struct BrowseView: View {
                 }
             } else {
                 ScrollView {
-                    LazyVGrid(columns: columns, spacing: 12) {
+                    CardGrid(columns: columns) {
                         ForEach(vm.items, id: \.uniqueId) { media in
                             CardLink {
                                 AniListDetailView(mediaId: media.id, preloadedMedia: media)
@@ -61,7 +60,6 @@ struct BrowseView: View {
                                 .onAppear { Task { await vm.loadMore() } }
                         }
                     }
-                    .padding(.horizontal, 16)
                     .padding(.top, 8)
                     .padding(.bottom, 16)
 
@@ -74,6 +72,7 @@ struct BrowseView: View {
                 .gooeyRefreshable { await vm.retry() }
             }
         }
+        .fullScreenGrid(imageURL: vm.items.first?.coverImage.thumb ?? "")
         .navigationTitle(category.title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)

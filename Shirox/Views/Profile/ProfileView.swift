@@ -35,6 +35,12 @@ struct ProfileView: View {
     @State private var showLogoutConfirm = false
     @State private var staleBannerDismissed = false
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var usesFullScreen: Bool {
+        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+    }
 
     @ObservedObject private var anilistAuth = AniListAuthManager.shared
     @ObservedObject private var malAuth = MALAuthManager.shared
@@ -89,9 +95,25 @@ struct ProfileView: View {
     private var page: some View {
         ZStack {
             if vm.user == nil && vm.profileLoadFailed {
-                retryState
+                if usesFullScreen {
+                    ContentUnavailableView {
+                        Label("profile.couldnt_load_right_now", icon: "wifi.exclamationmark")
+                    } description: {
+                        Text("profile.may_be_busy_give_it \(providerName)")
+                    } actions: {
+                        Button("common.retry") { Task { await vm.loadProfile(userId: userId) } }
+                    }
+                    .fullScreenState()
+                } else {
+                    retryState
+                }
             } else if vm.user == nil && vm.isLoadingProfile {
                 loadingState
+                    .fullScreenState()
+            } else if usesFullScreen {
+                #if os(iOS)
+                fullScreenPage
+                #endif
             } else {
                 VStack(spacing: 0) {
                     if vm.usingCachedData && !staleBannerDismissed {
@@ -148,6 +170,78 @@ struct ProfileView: View {
             Button("common.cancel", role: .cancel) { }
         }
     }
+
+    #if os(iOS)
+    // MARK: - Full-screen layout
+
+    private var fullScreenPage: some View {
+        let tabs = availableTabs
+        let selection = Binding(get: { tabs.firstIndex(of: selectedTab) ?? 0 }, set: { selectedTab = tabs[$0] })
+        let picture = vm.user?.avatarURL ?? avatarURL
+        return FullScreenSocialPage(
+            title: vm.user?.name ?? username,
+            imageURL: vm.user?.bannerImage ?? picture,
+            isBlurred: vm.user?.bannerImage == nil,
+            onRefresh: { await refresh() },
+            heading: {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let picture {
+                        CachedAsyncImage(urlString: picture)
+                            .frame(width: 84, height: 84)
+                            .clipShape(Circle())
+                            .accessibilityHidden(true)
+                    }
+                    HStack(spacing: 16) {
+                        FullScreenSocialTitle(text: vm.user?.name ?? username).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if !isOwnProfile && activeProviderType == .anilist && anilistAuth.isLoggedIn { followButton }
+                    }
+                }
+            },
+            content: { width in
+                VStack(alignment: .leading, spacing: 6) {
+                    if let about = vm.user?.about, !about.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        MarkdownText(text: about, font: .subheadline)
+                            .foregroundStyle(.white.opacity(0.8))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, FullScreenMetrics.margin)
+                            .padding(.bottom, 8)
+                    }
+                    FullScreenTabs(tabs: tabs.indices.map { (id: $0, title: tabs[$0].title) }, selection: selection) { EmptyView() }
+                    if vm.usingCachedData && !staleBannerDismissed { staleBanner }
+                    switch selectedTab {
+                    case .activity:
+                        ProfileActivityView(vm: vm, userId: userId, isFullScreen: true)
+                    case .favourites:
+                        ProfileFavouritesView(favourites: vm.user?.favourites, wallWidth: width)
+                            .padding(.top, 8)
+                    case .stats:
+                        ProfileStatsView(
+                            stats: vm.user?.statistics?.anime,
+                            scoreFormat: activeProviderType == .anilist ? anilistAuth.scoreFormat : .point10,
+                            isFullScreen: true
+                        )
+                    case .social:
+                        ProfileSocialView(vm: vm, userId: userId, isFullScreen: true)
+                    }
+                }
+            }
+        )
+    }
+
+    private func refresh() async {
+        await vm.loadProfile(userId: userId)
+        switch selectedTab {
+        case .activity:
+            await vm.loadActivity(userId: userId)
+        case .social:
+            await vm.loadSocial(userId: userId, type: .followers)
+            if activeProviderType != .mal { await vm.loadSocial(userId: userId, type: .following) }
+        case .favourites, .stats:
+            break
+        }
+    }
+    #endif
 
     @ViewBuilder
     private var tabContent: some View {
@@ -239,8 +333,9 @@ struct ProfileView: View {
         let overlap = avatarSize / 2  // avatar sits half on the banner, half below it
 
         return VStack(alignment: .leading, spacing: 0) {
-            // Banner
-            Group {
+            // Banner, over a clear box: a wide picture on its own made the whole header wider
+            // than the screen.
+            Color.clear.overlay {
                 if let banner = vm.user?.bannerImage {
                     CachedAsyncImage(urlString: banner).scaledToFill()
                 } else {
@@ -250,7 +345,6 @@ struct ProfileView: View {
                     )
                 }
             }
-            .frame(maxWidth: .infinity)
             .frame(height: bannerHeight)
             .clipped()
 

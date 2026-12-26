@@ -4,11 +4,14 @@ import SwiftUI
 struct ProfileStatsView: View {
     let stats: ProfileAnimeStats?
     var scoreFormat: ScoreFormat = .point10Decimal
+    /// On the full-screen page: large numbers instead of boxes.
+    var isFullScreen = false
+    @Environment(\.artworkTint) private var tint
 
     var body: some View {
         if let stats = stats {
-            VStack(spacing: 20) {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+            VStack(spacing: isFullScreen ? 32 : 20) {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: isFullScreen ? 24 : 12) {
                     statBox(title: String(localized: "profile.total_anime"), value: Text("\(stats.count)"), icon: "play.tv")
                     statBox(title: String(localized: "common.episodes"), value: Text("\(stats.episodesWatched)"), icon: "play.circle")
                     if stats.minutesWatched > 0 {
@@ -18,13 +21,15 @@ struct ProfileStatsView: View {
                         statBox(title: String(localized: "profile.mean_score"), value: scoreFormat.scoreText(for: stats.meanScore), icon: "star")
                     }
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, isFullScreen ? 8 : 16)
                 .padding(.top, 10)
 
                 // Distribution charts need breakdown data (statuses/genres/scores),
                 // which some providers (e.g. MAL's official API) do not supply.
                 let hasBreakdowns = stats.statuses != nil || stats.genres != nil || stats.scores != nil
-                if hasBreakdowns {
+                if isFullScreen {
+                    fullScreenBreakdowns(stats)
+                } else if hasBreakdowns {
                     if #available(iOS 16, *) {
                         chartsSection(stats: stats)
                     } else {
@@ -32,8 +37,50 @@ struct ProfileStatsView: View {
                     }
                 }
             }
+            .padding(.horizontal, isFullScreen ? 16 : 0)
         } else {
             ContentUnavailableView("profile.no_stats", systemImage: "chart.bar.xaxis")
+                .frame(minHeight: isFullScreen ? 260 : nil)
+        }
+    }
+
+    /// Each breakdown as rows of name, bar and count in the page's own colour.
+    private func fullScreenBreakdowns(_ stats: ProfileAnimeStats) -> some View {
+        VStack(alignment: .leading, spacing: 32) {
+            bars("profile.status_distribution", (stats.statuses ?? []).filter(\.hasEntries)
+                .sorted { $0.count > $1.count }.map { ($0.status.capitalized, $0.count) })
+            bars("profile.top_genres", (stats.genres ?? [])
+                .sorted { $0.count > $1.count }.prefix(10).map { ($0.genre, $0.count) })
+            bars("profile.score_distribution", (stats.scores ?? [])
+                .sorted { $0.score > $1.score }.map { ("\($0.score)", $0.count) })
+        }
+        .padding(.horizontal, 8)
+    }
+
+    @ViewBuilder
+    private func bars(_ title: LocalizedStringKey, _ rows: [(name: String, count: Int)]) -> some View {
+        if let most = rows.map(\.count).max(), most > 0 {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(title)
+                    .font(.system(size: 22, weight: .heavy))
+                    .tracking(-0.4)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(rows, id: \.name) { row in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(row.name)
+                            Spacer()
+                            Text("\(row.count)").monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        .font(.system(size: 15, weight: .semibold))
+                        Capsule()
+                            .fill(tint?.accent ?? .primary)
+                            .frame(height: 5)
+                            .scaleEffect(x: max(CGFloat(row.count) / CGFloat(most), 0.015), anchor: .leading)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
         }
     }
 
@@ -104,7 +151,26 @@ struct ProfileStatsView: View {
         .padding(.bottom, 30)
     }
 
+    @ViewBuilder
     private func statBox(title: String, value: Text, icon: String) -> some View {
+        if isFullScreen {
+            VStack(alignment: .leading, spacing: 2) {
+                value
+                    .font(.system(size: 34, weight: .heavy))
+                    .tracking(-0.9)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(tint?.accent ?? .secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+        } else {
+            boxedStat(title: title, value: value, icon: icon)
+        }
+    }
+
+    private func boxedStat(title: String, value: Text, icon: String) -> some View {
         HStack(spacing: 12) {
             IconView(icon)
                 .font(.title3)

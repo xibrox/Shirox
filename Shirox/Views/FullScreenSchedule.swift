@@ -19,16 +19,22 @@ struct FullScreenSchedule: View {
             ScrollView(showsIndicators: false) {
                 LazyVStack(spacing: 2) {
                     if let current, let lead = current.episodes.first {
-                        link(lead) { ScheduleLead(entry: lead, size: CGSize(width: geo.size.width, height: leadHeight(in: geo, others: current.episodes.count - 1))) }
+                        // A day's only broadcast fills the screen, on under the tab bar.
+                        let covered = current.episodes.count == 1 ? geo.safeAreaInsets.bottom + 2 : 0
+                        ScheduleLink(entry: lead) {
+                            ScheduleLead(entry: lead, size: CGSize(width: geo.size.width, height: leadHeight(in: geo, others: current.episodes.count - 1) + covered),
+                                         coveredHeight: covered)
+                        }
+                        .padding(.bottom, -covered)
                         ForEach(current.episodes.dropFirst()) { entry in
-                            link(entry) { ScheduleBand(entry: entry) }
+                            ScheduleLink(entry: entry) { ScheduleBand(entry: entry) }
                         }
                     }
                 }
                 .padding(.bottom, geo.safeAreaInsets.bottom + 2)
                 .reportsScrolled(past: 220, to: $isScrolled)
             }
-            .hideScrollEdgeEffect(.top)
+            .hideScrollEdgeEffect()
             .gooeyRefreshable(action: onRefresh)
             .ignoresSafeArea()
             // Another day starts from its top.
@@ -38,7 +44,7 @@ struct FullScreenSchedule: View {
                 dayTabs.wallHeaderShade(topInset: geo.safeAreaInsets.top, isScrolled: isScrolled)
             }
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(ArtworkGround(imageURL: current?.episodes.last.map(ScheduleBand.imageURL) ?? ""))
         .environment(\.colorScheme, .dark)
     }
 
@@ -46,12 +52,6 @@ struct FullScreenSchedule: View {
     private func leadHeight(in geo: GeometryProxy, others: Int) -> CGFloat {
         max(geo.size.width * 1.18,
             geo.safeAreaInsets.top + geo.size.height - CGFloat(others) * (ScheduleBand.height + 2))
-    }
-
-    private func link<Label: View>(_ entry: AiringEpisode, @ViewBuilder label: () -> Label) -> some View {
-        NavigationLink { MediaDestination(media: entry.media) } label: { label() }
-            .buttonStyle(FullScreenPageStyle())
-            .fullTitleContextMenu(entry.media.title.displayTitle)
     }
 
     private var dayTabs: some View {
@@ -84,15 +84,83 @@ struct FullScreenSchedule: View {
     }
 }
 
+/// The calendar on an iPhone, with the picked day's broadcasts as bands of artwork under it, all on
+/// a blur of that day's poster.
+struct FullScreenScheduleCalendar: View {
+    @ObservedObject var vm: UpcomingCalendarViewModel
+    @Binding var selectedDay: Date?
+    let onRefresh: @Sendable () async -> Void
+
+    @State private var isScrolled = false
+
+    var body: some View {
+        let day = vm.calendarDay(selectedDay)
+        let entries = vm.days.first { $0.date == day }?.episodes ?? []
+        GeometryReader { geo in
+            ScrollView(showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ScheduleCalendar(days: UpcomingCalendarViewModel.calendarDays(), episodes: vm.episodesByDay, selected: day,
+                                     highlight: vm.highlight) { picked in
+                        withAnimation(.easeInOut(duration: 0.25)) { selectedDay = picked }
+                    }
+                    .padding(.horizontal, 14)
+                    ScheduleDayHeading(day: day, count: entries.count)
+                        .padding(.horizontal, FullScreenMetrics.margin)
+                        .padding(.top, 24)
+                        .padding(.bottom, 10)
+                    if entries.isEmpty {
+                        ScheduleDayStatus(vm: vm, day: day)
+                            .frame(maxWidth: .infinity)
+                            .padding(.horizontal, FullScreenMetrics.margin)
+                    }
+                    ForEach(entries) { entry in
+                        ScheduleLink(entry: entry) { ScheduleBand(entry: entry) }
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(.top, geo.safeAreaInsets.top + 12)
+                .padding(.bottom, geo.safeAreaInsets.bottom + 16)
+                .reportsScrolled(past: 8, to: $isScrolled)
+            }
+            .hideScrollEdgeEffect()
+            .gooeyRefreshable(action: onRefresh)
+            .ignoresSafeArea()
+            .overlay(alignment: .top) {
+                HeaderBlur(tint: .black.opacity(0.25))
+                    .frame(height: geo.safeAreaInsets.top + HeaderBlur.fade)
+                    .ignoresSafeArea()
+                    .opacity(isScrolled ? 1 : 0)
+                    .allowsHitTesting(false)
+                    .animation(.easeOut(duration: 0.2), value: isScrolled)
+            }
+        }
+        .background(ArtworkGround(imageURL: vm.highlight(entries).map(ScheduleBand.posterURL) ?? ""))
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+private struct ScheduleLink<Label: View>: View {
+    let entry: AiringEpisode
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        NavigationLink { MediaDestination(media: entry.media) } label: { label() }
+            .buttonStyle(FullScreenPageStyle())
+            .fullTitleContextMenu(entry.media.title.displayTitle)
+    }
+}
+
 /// The day's next broadcast.
 private struct ScheduleLead: View {
     let entry: AiringEpisode
     let size: CGSize
+    /// How much of its bottom is under the tab bar.
+    var coveredHeight: CGFloat = 0
 
     @State private var tint = ArtworkTint.neutral
 
     var body: some View {
-        FullScreenArtwork(imageURL: entry.media.coverImage.extraLarge ?? entry.media.coverImage.large ?? "",
+        FullScreenArtwork(imageURL: ScheduleBand.posterURL(entry),
                           tvdbID: entry.media.usesTVDBArtwork ? (entry.media.id, entry.media.provider) : nil,
                           tint: $tint)
             .frame(width: size.width, height: size.height)
@@ -101,6 +169,7 @@ private struct ScheduleLead: View {
                                        .init(color: tint.shade.opacity(0.95), location: 1)],
                                startPoint: .top, endPoint: .bottom)
             }
+            .fillsOverscroll(size: size, top: true)
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 6) {
                     if !entry.isRelease {
@@ -125,8 +194,8 @@ private struct ScheduleLead: View {
                 }
                 .foregroundStyle(.white)
                 .padding(FullScreenMetrics.margin)
+                .padding(.bottom, coveredHeight)
             }
-            .clipped()
             .contentShape(Rectangle())
             .accessibilityElement(children: .combine)
     }
@@ -138,10 +207,16 @@ private struct ScheduleBand: View {
 
     let entry: AiringEpisode
 
+    static func posterURL(_ entry: AiringEpisode) -> String {
+        entry.media.coverImage.extraLarge ?? entry.media.coverImage.large ?? ""
+    }
+
+    static func imageURL(_ entry: AiringEpisode) -> String { entry.media.bannerImage ?? posterURL(entry) }
+
     var body: some View {
         Color(white: 0.1)
             .overlay {
-                CachedAsyncImage(urlString: entry.media.bannerImage ?? entry.media.coverImage.extraLarge ?? entry.media.coverImage.large ?? "")
+                CachedAsyncImage(urlString: Self.imageURL(entry))
             }
             .overlay {
                 LinearGradient(stops: [.init(color: .black.opacity(0.85), location: 0),
