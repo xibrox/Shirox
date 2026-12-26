@@ -349,7 +349,8 @@ struct AniListDetailView: View {
         .overlay(alignment: .bottomTrailing) {
             Group {
                 #if !os(tvOS)
-                if isSelectionMode {
+                // The full-screen page has Download right above its row of episodes.
+                if isSelectionMode && !usesFullScreen {
                     FloatingDownloadButton(count: selectedEpisodeNumbers.count) {
                         batchDownloadZoomID = "batchDownloadFloating"
                         showBatchDownloadPicker = true
@@ -918,6 +919,11 @@ struct AniListDetailView: View {
                         #if !os(tvOS)
                         if (media.episodes ?? 0) > 0 || media.status == "RELEASING" {
                             Button {
+                                // A film has nothing to pick from.
+                                if isSingleEpisode(media) {
+                                    pendingDownloadEpisodeNumber = DownloadEpisodeItem(episodeNumber: 1)
+                                    return
+                                }
                                 withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
                                     isSelectionMode.toggle()
                                     if !isSelectionMode { selectedEpisodeNumbers.removeAll() }
@@ -1002,7 +1008,21 @@ struct AniListDetailView: View {
             .first
     }
 
+    /// The file on the device before a stream, as on the module's page. False when there is none.
+    private func playDownload(of ep: Int, media: Media) -> Bool {
+        #if os(tvOS)
+        return false
+        #else
+        guard let downloaded = DownloadManager.shared.items.first(where: {
+            $0.aniListID == media.id && $0.episodeNumber == ep && $0.state == .completed
+        }) else { return false }
+        DetailView.playDownloaded(downloaded)
+        return true
+        #endif
+    }
+
     private func tapEpisode(_ ep: Int, media: Media) {
+        if playDownload(of: ep, media: media) { return }
         let cwItem = continueWatching.items.first {
             $0.aniListID == media.id && $0.episodeNumber == ep && !$0.streamUrl.isEmpty
         }
@@ -1036,7 +1056,9 @@ struct AniListDetailView: View {
         let hasProgress = continueWatching.items.contains { $0.aniListID == media.id && $0.episodeNumber == nextEp }
 
         Button {
-            if let item {
+            if playDownload(of: nextEp, media: media) {
+                return
+            } else if let item {
                 resumeWatching(item: item)
             } else {
                 vm.watchEpisode(nextEp)
@@ -1735,6 +1757,10 @@ struct AniListDetailView: View {
                             if !isSelectionMode { selectedEpisodeNumbers.removeAll() }
                         }
                     }
+                } else if isSingleEpisode(media) {
+                    CinematicCircleButton(systemImage: "arrow.down", help: String(localized: "library.download")) {
+                        pendingDownloadEpisodeNumber = DownloadEpisodeItem(episodeNumber: 1)
+                    }
                 }
                 if continueWatching.hasProgress(aniListID: media.id, moduleId: nil, mediaTitle: "") {
                     CinematicCircleButton(systemImage: "arrow.counterclockwise", help: String(localized: "detail.reset_progress")) {
@@ -1880,6 +1906,11 @@ struct AniListDetailView: View {
                             isSelectionMode.toggle()
                             if isSelectionMode { selectedTab = 0 } else { selectedEpisodeNumbers.removeAll() }
                         }
+                    }
+                } else if isSingleEpisode(media) {
+                    // A film has nothing to pick from.
+                    CinematicCircleButton(systemImage: "arrow.down", help: String(localized: "library.download")) {
+                        pendingDownloadEpisodeNumber = DownloadEpisodeItem(episodeNumber: 1)
                     }
                 }
             }
@@ -2039,6 +2070,28 @@ private struct AniListEpisodeRowContainer: View {
         #endif
     }
 
+    #if !os(tvOS)
+    private var finishedDownload: DownloadItem? {
+        downloadManager.items.first { $0.aniListID == mediaId && $0.episodeNumber == ep && $0.state == .completed }
+    }
+    #endif
+
+    private var downloadedFile: URL? {
+        #if os(tvOS)
+        nil
+        #else
+        finishedDownload.flatMap(downloadManager.fileURL(for:))
+        #endif
+    }
+
+    private var deleteDownloadAction: (() -> Void)? {
+        #if os(tvOS)
+        nil
+        #else
+        finishedDownload.map { item in { DownloadManager.shared.remove(item) } }
+        #endif
+    }
+
     private var progress: Double? {
         if continueWatching.isWatched(aniListID: mediaId, moduleId: nil,
                                       mediaTitle: mediaTitle, episodeNumber: ep) {
@@ -2080,6 +2133,8 @@ private struct AniListEpisodeRowContainer: View {
                     aniListID: mediaId, moduleId: nil, mediaTitle: mediaTitle, episodeNumber: ep)
             },
             onDownload: onDownload,
+            onDeleteDownload: deleteDownloadAction,
+            downloadedFile: downloadedFile,
             onTryOtherStream: onTryOtherStream,
             isSelectionMode: isSelectionMode,
             isSelected: isSelected,

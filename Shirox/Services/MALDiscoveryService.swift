@@ -339,10 +339,11 @@ final class MALDiscoveryService {
         }
     }
 
-    func search(_ query: String) async throws -> [JikanAnime] {
+    func search(_ query: String, page: Int = 1) async throws -> [JikanAnime] {
         try await fetchList("anime", queryItems: [
             URLQueryItem(name: "q", value: query),
-            URLQueryItem(name: "limit", value: "25")
+            URLQueryItem(name: "limit", value: "25"),
+            URLQueryItem(name: "page", value: "\(page)")
         ])
     }
 

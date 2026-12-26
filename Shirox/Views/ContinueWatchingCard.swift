@@ -51,8 +51,13 @@ struct ContinueWatchingSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HomeRowHeader(title: String(localized: "shared.continue_watching"))
-            HomeShelf(items: items) { item in
+            HomeRowHeader(title: String(localized: "shared.continue_watching")) {
+                #if !os(tvOS)
+                NavigationLink { ContinueWatchingPage() } label: { SeeAllLabel() }
+                    .pressable()
+                #endif
+            }
+            HomeShelf(items: Array(items.prefix(20))) { item in
                 ContinueWatchingLink(item: item, navTarget: $navTarget) { ContinueWatchingCardDisplay(item: item) }
                     .buttonStyle(.plain)
                     .frame(width: cardWidth)
@@ -65,9 +70,22 @@ struct ContinueWatchingSection: View {
 struct ContinueWatchingLink<Label: View>: View {
     let item: ContinueWatchingItem
     @Binding var navTarget: ContinueWatchingNavTarget?
+    /// Shows what holding the item offers in a button beside it too.
+    var hasMenuButton = false
     @ViewBuilder let label: () -> Label
 
     var body: some View {
+        if hasMenuButton {
+            HStack(spacing: 0) {
+                link
+                ContinueMenuButton { contextMenuItems(for: item) }
+            }
+        } else {
+            link
+        }
+    }
+
+    @ViewBuilder private var link: some View {
         if item.streamUrl.isEmpty, let aniListID = item.aniListID {
             // AniList Up Next — navigate to detail to pick episode
             NavigationLink {
@@ -124,11 +142,31 @@ struct ContinueWatchingLink<Label: View>: View {
     }
 }
 
+/// The three dots beside an item in progress: what holding it offers, without having to know that.
+struct ContinueMenuButton<Items: View>: View {
+    @ViewBuilder let items: () -> Items
+
+    var body: some View {
+        Menu { items() } label: {
+            IconView("ellipsis.circle")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 56)
+                .contentShape(Rectangle())
+        }
+        #if os(macOS)
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        #endif
+        .accessibilityLabel("shared.more_options")
+    }
+}
+
 // MARK: - Card Display (pure visual, no tap handling)
 
 struct ContinueWatchingCardDisplay: View {
     let item: ContinueWatchingItem
-    @State private var episodeThumbnail: String?
 
     private var progress: Double {
         guard item.totalSeconds > 0 else { return 0 }
@@ -176,25 +214,13 @@ struct ContinueWatchingCardDisplay: View {
         )
     }
 
-    /// A placeholder whose target episode is one past the currently-aired count on an
-    /// ongoing show — i.e. the user has watched everything available and is waiting for more.
-    private var isCaughtUp: Bool {
-        guard item.streamUrl.isEmpty, let avail = item.availableEpisodes else { return false }
-        let ongoing = item.isAiring ?? (item.totalEpisodes == nil || avail < (item.totalEpisodes ?? 0))
-        return ongoing && item.episodeNumber > avail
-    }
-
-    private var displayImageUrl: String {
-        episodeThumbnail ?? item.thumbnailUrl ?? item.imageUrl
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             // Thumbnail (16:9)
             Color.clear
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay(
-                    CachedAsyncImage(urlString: displayImageUrl)
+                    ContinueWatchingImage(item: item)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipped()
                 )
@@ -215,7 +241,7 @@ struct ContinueWatchingCardDisplay: View {
                                 .font(.system(size: 8, weight: .bold))
                             Text(episodeLabelText(item: item, prefix: nil))
                                 .font(.caption2.weight(.medium))
-                        } else if isCaughtUp {
+                        } else if item.isCaughtUp {
                             IconView("checkmark.circle.fill")
                                 .font(.system(size: 10, weight: .bold))
                             Text(episodeLabelText(item: item, prefix: String(localized: "shared.caught_up")))
@@ -259,6 +285,16 @@ struct ContinueWatchingCardDisplay: View {
                 .foregroundStyle(.primary)
                 .lineLimit(1)
         }
+    }
+}
+
+/// The episode's own picture, or the show's where there's none.
+struct ContinueWatchingImage: View {
+    let item: ContinueWatchingItem
+    @State private var episodeThumbnail: String?
+
+    var body: some View {
+        CachedAsyncImage(urlString: episodeThumbnail ?? item.thumbnailUrl ?? item.imageUrl)
         .task(id: item.id) {
             // Resolve the episode-specific thumbnail via the same robust waterfall the
             // detail episode rows use. getEpisode handles the absolute↔relative episode-number

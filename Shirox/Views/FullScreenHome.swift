@@ -11,6 +11,8 @@ struct FullScreenHome: View {
         let id: String
         let title: String
         let pages: [Page]
+        /// What's in progress: all of it under one another, to pick from, not a title a screen.
+        var isList = false
         /// The whole list as a grid. nil: these pages are all of it.
         var seeAll: AnyView?
     }
@@ -58,7 +60,13 @@ struct FullScreenHome: View {
             ZStack(alignment: .top) {
                 Color.black
                 if let current {
-                    pages(of: current, size: size, bottomInset: insets.bottom)
+                    Group {
+                        if current.isList {
+                            list(of: current, size: size, insets: insets)
+                        } else {
+                            pages(of: current, size: size, bottomInset: insets.bottom)
+                        }
+                    }
                         // A list of its own per tab, so each opens on its first title.
                         .id(current.id)
                         .transition(.opacity)
@@ -66,7 +74,7 @@ struct FullScreenHome: View {
                 topShade(height: insets.top + 90)
                 tabs
                     .padding(.top, insets.top)
-                if let current, current.pages.count > 1 {
+                if let current, !current.isList, current.pages.count > 1 {
                     PageMarks(count: current.pages.count, index: pageIndex)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                         .padding(.trailing, 8)
@@ -79,6 +87,40 @@ struct FullScreenHome: View {
     }
 
     // MARK: Pages
+
+    private func list(of section: Section, size: CGSize, insets: EdgeInsets) -> some View {
+        ScrollView(showsIndicators: false) {
+            Group {
+                if section.id == "reading" {
+                    ContinueReadingList(readerContext: $readerContext, detailItem: $readingDetail, leads: true)
+                } else {
+                    ContinueWatchingList(navTarget: $watchingTarget, leads: true)
+                }
+            }
+            .padding(.top, insets.top + 56)
+            .padding(.bottom, insets.bottom + 20)
+            .frame(width: size.width)
+        }
+        // Rows fade out before they get under the tabs.
+        .mask {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: insets.top + 36)
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 18)
+                Color.black
+            }
+        }
+        .background(ArtworkGround(imageURL: section.pages.first.map(Self.imageURL) ?? ""))
+        .hideScrollEdgeEffect()
+        .gooeyRefreshable(action: onRefresh)
+    }
+
+    private static func imageURL(of page: Page) -> String {
+        switch page {
+        case .watching(let item): return item.imageUrl
+        case .reading(let item): return item.coverImage
+        case .media, .jellyfin: return ""
+        }
+    }
 
     private func pages(of section: Section, size: CGSize, bottomInset: CGFloat) -> some View {
         ScrollView(showsIndicators: false) {
@@ -127,7 +169,8 @@ struct FullScreenHome: View {
                                 loadingHref: $loadingReading, label: label)
                 .buttonStyle(FullScreenPageStyle())
         case .jellyfin(let item):
-            JellyfinItemLink(item: item, label: label)
+            // One stopped halfway goes on; a film just added opens its page.
+            JellyfinItemLink(item: item, playsFilms: (item.userData?.playedPercentage ?? 0) > 1, label: label)
                 .buttonStyle(FullScreenPageStyle())
         }
     }

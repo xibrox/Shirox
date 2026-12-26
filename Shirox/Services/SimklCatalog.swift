@@ -114,7 +114,8 @@ enum SimklCatalog {
         let (data, http) = try await auth.send {
             try auth.authorizedRequest(path: searchPath(for: kind), query: [
                 URLQueryItem(name: "q", value: query),
-                URLQueryItem(name: "limit", value: "20")
+                // The most Simkl gives; the request costs the same whatever it brings.
+                URLQueryItem(name: "limit", value: "50")
             ])
         }
         guard (200...299).contains(http.statusCode) else {

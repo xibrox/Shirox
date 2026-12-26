@@ -165,7 +165,8 @@ struct DetailView: View {
             Group {
                 #if !os(tvOS)
                 // Not on the downloaded-only list: picking there is for deleting.
-                if isSelectionMode, let detail = vm.detail, !showsOfflineEpisodes(detail) {
+                // Nor on the full-screen page, with Download right above its row of episodes.
+                if isSelectionMode, !usesFullScreen, let detail = vm.detail, !showsOfflineEpisodes(detail) {
                     FloatingDownloadButton(count: downloadableSelectionCount(detail)) {
                         batchDownloadZoomID = "batchDownloadFloating"
                         showBatchDownloadPicker = true
@@ -774,7 +775,7 @@ struct DetailView: View {
                         if !isSelectionMode { selectedEpisodeNumbers.removeAll() }
                     }
                 } label: {
-                    circleIconButton(icon: isSelectionMode ? "checkmark.circle.fill" : "checkmark.circle", isActive: isSelectionMode, size: 20)
+                    circleIconButton(icon: isSelectionMode ? "arrow.down.circle.fill" : "arrow.down.circle", isActive: isSelectionMode, size: 20)
                 }
                 .pressable()
                 #endif
@@ -830,7 +831,7 @@ struct DetailView: View {
             // Prefer the local file when the target episode is already downloaded.
             #if !os(tvOS)
             if let downloadedTarget {
-                playDownloaded(downloadedTarget)
+                Self.playDownloaded(downloadedTarget)
                 return
             }
             #endif
@@ -946,7 +947,7 @@ struct DetailView: View {
                 && $0.episodeNumber == epNum
                 && $0.state == .completed
         }) {
-            playDownloaded(downloaded)
+            Self.playDownloaded(downloaded)
             return
         }
         #endif
@@ -2125,7 +2126,7 @@ struct DetailView: View {
                         selectedEpisodeNumbers.insert(epNum)
                     }
                 } else {
-                    playDownloaded(downloadItem)
+                    Self.playDownloaded(downloadItem)
                 }
             },
             onMarkWatched: {
@@ -2356,7 +2357,8 @@ struct DetailView: View {
     }
 
     /// Plays a downloaded item by resolving its local file via DownloadManager.getStream(...).
-    private func playDownloaded(_ item: DownloadItem) {
+    /// `simklTitle` is what it is on Simkl, played from a Simkl page, so finishing it is marked there.
+    static func playDownloaded(_ item: DownloadItem, simklTitle: SimklPlayRef? = nil) {
         Task {
             guard let stream = await DownloadManager.shared.getStream(for: item) else { return }
 
@@ -2369,6 +2371,8 @@ struct DetailView: View {
                     && (
                         ($0.aniListID != nil && $0.aniListID == item.aniListID)
                         || ($0.mediaTitle == item.mediaTitle && $0.moduleId == item.moduleId)
+                        // Streamed from Simkl it's under the show's title, downloaded under the season's.
+                        || (simklTitle != nil && $0.simklTitle == simklTitle)
                     )
             }
             // Don't auto-resume if the user has already finished the episode —
@@ -2378,7 +2382,7 @@ struct DetailView: View {
                 return (s.watchedSeconds / s.totalSeconds) < 0.95 ? s.watchedSeconds : nil
             }()
 
-            let context = PlayerContext(
+            var context = PlayerContext(
                 mediaTitle: item.mediaTitle,
                 episodeNumber: item.episodeNumber,
                 episodeTitle: item.episodeTitle,
@@ -2396,13 +2400,36 @@ struct DetailView: View {
                 workingDetailHref: item.detailHref,
                 thumbnailUrl: nil
             )
+            context.simklTitle = simklTitle
             PlayerPresenter.shared.presentPlayer(
                 stream: stream,
                 context: context,
-                onWatchNext: Self.nextDownloadLoader(after: item),
+                onWatchNext: nextDownloadLoader(after: item, online: onlineNextLoader(after: item)),
                 onSequelNeeded: SequelResolver.loader(aniListID: item.aniListID, moduleId: item.moduleId),
                 onFinished: nil
             )
+        }
+    }
+
+    /// The episode after a downloaded one, streamed from the module it was downloaded with.
+    private static func onlineNextLoader(after item: DownloadItem) -> WatchNextLoader? {
+        guard let module = ModuleManager.shared.modules.first(where: { $0.id == item.moduleId }) else { return nil }
+        // One downloaded from the AniList page has that page as its detail, and the module's page
+        // of the show in place of the episode's.
+        let fromAniList = item.detailHref?.hasPrefix("https://anilist.co/") ?? true
+        let pageHref = fromAniList ? item.episodeHref : item.detailHref ?? item.episodeHref
+        guard !pageHref.isEmpty else { return nil }
+        var currentHref = fromAniList ? nil : item.episodeHref
+        return { currentNumber in
+            let runner = ModuleJSRunner()
+            try await runner.load(module: module)
+            let episodes = try await runner.fetchEpisodes(url: pageHref)
+            // The place in the list first: a download keeps its season's own numbers.
+            guard let next = EpisodeNavigator.next(afterHref: currentHref, orNumber: currentNumber, in: episodes) else { return nil }
+            let streams = try await runner.fetchStreams(episodeUrl: next.href).sorted { $0.title < $1.title }
+            guard !streams.isEmpty else { return nil }
+            currentHref = next.href
+            return (streams: streams, episodeNumber: currentNumber + 1, episodeHref: next.href)
         }
     }
 

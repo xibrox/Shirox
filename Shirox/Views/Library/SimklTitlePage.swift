@@ -24,6 +24,14 @@ struct SimklTitlePage: View {
     /// The edit button its sheet grows out of.
     @Namespace private var editZoom
     @State private var busy = false
+    @State private var isReversed = false
+    @State private var confirmsReset = false
+    // Picking episodes of the season shown, to download.
+    @State private var isPicking = false
+    @State private var picked: Set<Int> = []
+    #if !os(tvOS)
+    @State private var batch: BatchRequest?
+    #endif
     @State private var message: String?
     @State private var leadingInset: CGFloat = 0
     @State private var selectedTab = 0
@@ -67,6 +75,38 @@ struct SimklTitlePage: View {
         .modifier(DarkBars(isActive: usesFullScreen))
         #endif
         .scrollAwareNavTitle(title)
+        .overlay(alignment: .bottomTrailing) { floatingButton }
+        #if !os(tvOS)
+        .toolbar { toolbarContent }
+        #endif
+        .onAppear { isReversed = EpisodeSortManager.shared.isReversed(for: "simkl_\(simklID)") }
+        .onChangeOf(isReversed) { EpisodeSortManager.shared.setReversed($0, for: "simkl_\(simklID)") }
+        // What's picked belongs to the season it was picked in.
+        .onChangeOf(season) { _ in picked.removeAll() }
+        .alert("detail.reset_progress", isPresented: $confirmsReset) {
+            Button("common.reset", role: .destructive) {
+                for item in continueWatching.items where item.simklTitle?.simklID == simklID { continueWatching.remove(item) }
+            }
+            Button("common.cancel", role: .cancel) {}
+        } message: {
+            Text("simkl.reset_progress_note \(title)")
+        }
+        #if !os(tvOS)
+        .adaptiveSheet(item: $batch) { request in
+            BatchDownloadModulePickerView(
+                mediaId: nil,
+                animeTitle: request.title,
+                episodeNumbers: request.numbers,
+                imageUrl: posterURL ?? "",
+                seasonNumbering: request.numbering,
+                onDismiss: {
+                    batch = nil
+                    isPicking = false
+                    picked.removeAll()
+                })
+                .environmentObject(ModuleManager.shared)
+        }
+        #endif
         .task { await load() }
         .adaptiveSheet(item: $editing) { entry in
             SimklTitleEditSheet(entry: entry, kind: kind) { reloadEntry() }
@@ -106,6 +146,62 @@ struct SimklTitlePage: View {
         }
     }
 
+    /// The title as the app's own library keeps it.
+    private var bookmarkMedia: Media {
+        SimklTitleReads.titleMedia(simklID: simklID, kind: kind, title: title, posterURL: posterURL,
+                                   year: details?.year, runtime: details?.runtime,
+                                   episodes: kind.hasSimklEpisodes ? details?.totalEpisodes : nil)
+    }
+
+    /// Save, as on the anime page; the download button while episodes are being picked.
+    private var floatingButton: some View {
+        Group {
+            #if !os(tvOS)
+            // The full-screen page has Download right above its row of episodes.
+            if isPicking && !usesFullScreen {
+                FloatingDownloadButton(count: picked.count, action: startBatch)
+                    .transition(.scale.combined(with: .opacity))
+            } else {
+                #if os(iOS)
+                if !usesFullScreen { BookmarkButton(media: bookmarkMedia) }
+                #endif
+            }
+            #else
+            BookmarkButton(media: bookmarkMedia)
+            #endif
+        }
+        #if os(iOS)
+        .padding(.trailing, 26)
+        .padding(.bottom, 12)
+        #else
+        .padding(.trailing, 16)
+        .padding(.bottom, 24)
+        #endif
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: isPicking)
+    }
+
+    #if !os(tvOS)
+    @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            // The module this was last watched with, and Simkl.
+            ModuleWebsiteButton(href: lastPlayed?.detailHref, moduleId: lastPlayed?.moduleId,
+                                trackers: simklURL.map { [WebLink(name: "Simkl", url: $0)] } ?? [])
+        }
+        ToolbarItem(placement: .primaryAction) {
+            #if os(macOS)
+            BookmarkButton(media: bookmarkMedia, style: .toolbar)
+            #else
+            if usesFullScreen { BookmarkButton(media: bookmarkMedia, style: .toolbar) }
+            #endif
+        }
+    }
+
+    private var lastPlayed: ContinueWatchingItem? {
+        continueWatching.items.filter { $0.simklTitle?.simklID == simklID && $0.detailHref != nil }
+            .max { $0.lastWatchedAt < $1.lastWatchedAt }
+    }
+    #endif
+
     private var usesFullScreen: Bool {
         DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
     }
@@ -142,7 +238,9 @@ struct SimklTitlePage: View {
                 entryLine
             }
         } content: {
-            FullScreenTabs(tabs: hasEpisodes ? tabs : [tabs[1]], selection: tab) { EmptyView() }
+            FullScreenTabs(tabs: hasEpisodes ? tabs : [tabs[1]], selection: tab) {
+                if tab.wrappedValue == 0 { episodeOptions }
+            }
             if detailsFailed {
                 HStack {
                     Text("library.couldnt_load_the_details").foregroundStyle(.secondary)
@@ -303,6 +401,9 @@ struct SimklTitlePage: View {
     private var actionRow: some View {
         HStack(spacing: 10) {
             watchButton
+            #if !os(tvOS)
+            downloadButton
+            #endif
             if let entry {
                 circleButton(systemImage: "square.and.pencil") { editing = entry }
                     .zoomSource("edit", in: editZoom, cornerRadius: 23)
@@ -319,6 +420,61 @@ struct SimklTitlePage: View {
         }
     }
 
+    #if !os(tvOS)
+    /// Picks episodes to download; a film has only itself.
+    @ViewBuilder private var downloadButton: some View {
+        if kind == .movie {
+            let state = downloadedItem(number: 1, title: title)?.state
+            let taken = state == .completed || state == .downloading || state == .pending
+            circleButton(systemImage: taken ? "checkmark" : "arrow.down") { picker = movieRequest(download: true) }
+                .disabled(taken)
+                .accessibilityLabel("library.download")
+        } else if !episodes.isEmpty {
+            Button {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                    isPicking.toggle()
+                    picked.removeAll()
+                    if isPicking {
+                        selectedTab = 0
+                        showsSpecials = false
+                    }
+                }
+            } label: {
+                circleLabel(systemImage: isPicking ? "xmark" : "arrow.down")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isPicking ? String(localized: "detail.stop_picking_episodes")
+                                          : String(localized: "detail.pick_episodes_to_download"))
+        }
+    }
+    #endif
+
+    /// The order of the episodes, and forgetting where the show was stopped.
+    @ViewBuilder private var episodeOptions: some View {
+        let order = isReversed ? String(localized: "detail.newest_episodes_first_show_oldest")
+                               : String(localized: "detail.oldest_episodes_first_show_newest")
+        let hasProgress = continueWatching.items.contains { $0.simklTitle?.simklID == simklID }
+        if usesFullScreen {
+            #if os(iOS)
+            if hasProgress {
+                FullScreenOptionButton(icon: "arrow.counterclockwise", label: String(localized: "detail.reset_progress")) { confirmsReset = true }
+            }
+            FullScreenOptionButton(icon: "arrow.up", label: order, turned: isReversed) { isReversed.toggle() }
+            #endif
+        } else {
+            if hasProgress {
+                Button { confirmsReset = true } label: { IconView("arrow.counterclockwise").font(.title3) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("detail.reset_progress")
+            }
+            Button { isReversed.toggle() } label: {
+                IconView("arrow.up").font(.title3).rotationEffect(.degrees(isReversed ? 180 : 0))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(order)
+        }
+    }
+
     /// As AniListDetailView.watchButton: a capsule that continues or starts the right episode.
     /// Continuing plays the saved stream from where it stopped, as Home's Continue Watching card
     /// does; it used to open the module picker for the episode afresh. Holding it offers what an
@@ -331,7 +487,7 @@ struct SimklTitlePage: View {
             if let resumable {
                 ContinueWatchingResume.resume(resumable)
             } else {
-                play(target)
+                tap(target)
             }
         } label: {
             HStack(spacing: 10) {
@@ -349,6 +505,11 @@ struct SimklTitlePage: View {
                 Button { play(target) } label: {
                     Label("detail.change_stream", icon: "arrow.triangle.2.circlepath")
                 }
+                #if !os(tvOS)
+                Button { picker = target.map { playRequest(for: $0, download: true) } ?? movieRequest(download: true) } label: {
+                    Label(kind == .movie ? "library.download" : "detail.download_episode", icon: "arrow.down.circle")
+                }
+                #endif
             }
             if let target {
                 if watched.contains(target) {
@@ -397,12 +558,6 @@ struct SimklTitlePage: View {
             if let message {
                 Text(message).font(.footnote).foregroundStyle(.secondary)
             }
-            if let simklURL {
-                Link(destination: simklURL) {
-                    Label("library.open_on_simkl", icon: "safari")
-                }
-                .font(.subheadline)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -449,24 +604,35 @@ struct SimklTitlePage: View {
                         HStack {
                             Text("common.season \(season)").font(.title3.weight(.bold))
                             Spacer()
-                            seasonMenu(season)
+                            HStack(spacing: 18) {
+                                episodeOptions
+                                seasonMenu(season)
+                            }
                         }
                         .padding(.horizontal, 16)
                     }
-                    let shown = episodes.filter { $0.ref?.season == season }
+                    let inOrder = episodes.filter { $0.ref?.season == season }
+                    let shown = isReversed ? inOrder.reversed() : inOrder
+                    #if !os(tvOS)
+                    if isPicking {
+                        EpisodeSelectionBar(selectable: shown.filter { $0.aired && !isDownloaded($0) }.compactMap { $0.ref?.episode },
+                                            selected: $picked, onDownload: startBatch)
+                            .padding(.horizontal, 16)
+                    }
+                    #endif
                     if usesFullScreen {
                         #if os(iOS)
                         CinematicShelf(items: shown, initialIndex: shown.firstIndex { $0.ref == upNext }) { episode in
                             episodeItem(episode, style: .card)
                                 .frame(width: FullScreenMetrics.episodeCardWidth)
                         }
-                        // Another season starts the row over.
-                        .id(season)
+                        // Another season, or the other order, starts the row over.
+                        .id("\(season)-\(isReversed)")
                         // From edge to edge, past the margin the page gives its lists.
                         .padding(.horizontal, 16 - FullScreenMetrics.margin)
                         #endif
                     } else {
-                        VStack(spacing: 10) {
+                        LazyVStack(spacing: 10) {
                             ForEach(shown) { episodeItem($0, style: .row) }
                         }
                         .padding(.horizontal, 16)
@@ -492,11 +658,16 @@ struct SimklTitlePage: View {
                 airdate: episode.date.map { String($0.prefix(10)) },
                 episodeDescription: episode.overview,
                 progress: progress(for: ref),
-                onTap: { play(ref) },
+                onTap: { isPicking ? pick(episode) : tap(ref) },
                 onMarkWatched: { Task { await mark(ref, watched: true) } },
                 onMarkUnwatched: { Task { await mark(ref, watched: false) } },
                 onResetProgress: resetProgress(for: ref),
                 onDownload: downloadAction(for: ref),
+                onDeleteDownload: deleteDownloadAction(for: ref),
+                downloadedFile: downloadedFile(for: ref),
+                onTryOtherStream: { play(ref) },
+                isSelectionMode: isPicking,
+                isSelected: picked.contains(ref.episode),
                 downloadState: downloadState(for: ref),
                 style: style)
             .opacity(episode.aired ? 1 : 0.5)
@@ -557,16 +728,67 @@ struct SimklTitlePage: View {
         #endif
     }
 
+    private func deleteDownloadAction(for ref: SimklEpisodeRef) -> (() -> Void)? {
+        #if os(tvOS)
+        return nil
+        #else
+        guard let item = downloadedItem(for: ref), item.state == .completed else { return nil }
+        return { DownloadManager.shared.remove(item) }
+        #endif
+    }
+
+    /// The finished download's file, for Share and Show in Files.
+    private func downloadedFile(for ref: SimklEpisodeRef) -> URL? {
+        #if os(tvOS)
+        return nil
+        #else
+        return downloadedItem(for: ref).flatMap(downloads.fileURL(for:))
+        #endif
+    }
+
+    #if !os(tvOS)
     /// A Simkl title has no AniList id, so its downloads are found by the title they were
     /// saved under (the season's search title) and the season's own episode number.
+    private func downloadedItem(for ref: SimklEpisodeRef) -> DownloadItem? {
+        downloadedItem(number: ref.episode, title: SimklPlayNumbering.searchTitle(title, season: ref.season))
+    }
+
+    private func downloadedItem(number: Int, title: String) -> DownloadItem? {
+        downloads.items.first { $0.aniListID == nil && $0.mediaTitle == title && $0.episodeNumber == number }
+    }
+
+    /// On the device, or on its way there.
+    private func isDownloaded(_ episode: SimklEpisode) -> Bool {
+        let state = episode.ref.flatMap(downloadedItem(for:))?.state
+        return state == .completed || state == .downloading || state == .pending
+    }
+
+    private struct BatchRequest: Identifiable {
+        let id = UUID()
+        let title: String
+        let numbers: [Int]
+        let numbering: ModuleSeasonNumbering?
+    }
+
+    private func startBatch() {
+        guard let season, !picked.isEmpty else { return }
+        batch = BatchRequest(title: SimklPlayNumbering.searchTitle(title, season: season), numbers: picked.sorted(),
+                             numbering: SimklPlayNumbering.numbering(for: season, in: episodes))
+    }
+    #endif
+
+    private func pick(_ episode: SimklEpisode) {
+        #if !os(tvOS)
+        guard let number = episode.ref?.episode, episode.aired, !isDownloaded(episode) else { return }
+        if picked.contains(number) { picked.remove(number) } else { picked.insert(number) }
+        #endif
+    }
+
     private func downloadState(for ref: SimklEpisodeRef) -> DownloadState? {
         #if os(tvOS)
         return nil
         #else
-        let searchTitle = SimklPlayNumbering.searchTitle(title, season: ref.season)
-        return downloads.items.first {
-            $0.aniListID == nil && $0.mediaTitle == searchTitle && $0.episodeNumber == ref.episode
-        }?.state
+        return downloadedItem(for: ref)?.state
         #endif
     }
 
@@ -613,15 +835,37 @@ struct SimklTitlePage: View {
         var download = false
     }
 
+    /// The episode (a movie, when nil) from the device if it's downloaded, else the stream it was
+    /// stopped in, else the module picker — as the anime page's episodes do.
+    private func tap(_ ref: SimklEpisodeRef?) {
+        #if !os(tvOS)
+        let item = ref.map(downloadedItem(for:)) ?? downloadedItem(number: 1, title: title)
+        if kind == .movie || ref != nil, let item, item.state == .completed {
+            DetailView.playDownloaded(item, simklTitle: SimklPlayRef(simklID: simklID, kind: kind, season: ref?.season))
+            return
+        }
+        #endif
+        if let ref, let stopped = continueWatchingItem(for: ref), !stopped.streamUrl.isEmpty {
+            ContinueWatchingResume.resume(stopped)
+        } else {
+            play(ref)
+        }
+    }
+
+    private func movieRequest(download: Bool = false) -> PlayRequest {
+        PlayRequest(
+            play: SimklPlayback.Request(
+                ref: SimklPlayRef(simklID: simklID, kind: .movie, season: nil), number: 1,
+                mediaTitle: title, imageURL: posterURL ?? "", thumbnailURL: details?.fanartURL,
+                totalEpisodes: 1, isAiring: nil, seasonNumbering: nil),
+            searchTitle: title,
+            download: download)
+    }
+
     /// Opens the module picker for a movie, or for an episode by its season's own number.
     private func play(_ episode: SimklEpisodeRef?) {
         if kind == .movie {
-            picker = PlayRequest(
-                play: SimklPlayback.Request(
-                    ref: SimklPlayRef(simklID: simklID, kind: .movie, season: nil), number: 1,
-                    mediaTitle: title, imageURL: posterURL ?? "", thumbnailURL: details?.fanartURL,
-                    totalEpisodes: 1, isAiring: nil, seasonNumbering: nil),
-                searchTitle: title)
+            picker = movieRequest()
             return
         }
         guard let episode else { return }

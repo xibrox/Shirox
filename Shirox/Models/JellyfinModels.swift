@@ -17,12 +17,16 @@ struct JellyfinItem: Decodable, Identifiable, Equatable {
     let imageTags: [String: String]?
     let userData: JellyfinUserData?
     var overview: String?
+    var productionYear: Int?
+    var communityRating: Double?
+    var genres: [String]?
 
     enum CodingKeys: String, CodingKey {
         case id = "Id", name = "Name", type = "Type", indexNumber = "IndexNumber",
              parentIndexNumber = "ParentIndexNumber", seriesName = "SeriesName",
              seriesId = "SeriesId", runTimeTicks = "RunTimeTicks", imageTags = "ImageTags",
-             userData = "UserData", overview = "Overview"
+             userData = "UserData", overview = "Overview", productionYear = "ProductionYear",
+             communityRating = "CommunityRating", genres = "Genres"
     }
 
     var displayTitle: String {
@@ -31,6 +35,14 @@ struct JellyfinItem: Decodable, Identifiable, Equatable {
             return s
         }
         return name
+    }
+
+    /// What its downloads are kept under: a show's by season, as each season counts from 1.
+    var downloadTitle: String {
+        guard type == "Episode", let seriesName else { return name }
+        // Jellyfin keeps specials in season 0.
+        if parentIndexNumber == 0 { return "\(seriesName) (\(String(localized: "library.specials")))" }
+        return SimklPlayNumbering.searchTitle(seriesName, season: parentIndexNumber)
     }
 
     var primaryImageTag: String? { imageTags?["Primary"] }

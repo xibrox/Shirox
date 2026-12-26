@@ -102,6 +102,7 @@ struct NotificationsView: View {
                     ForEach(vm.notifications) { notif in
                         linked(notif).padding(.horizontal, FullScreenMetrics.margin)
                     }
+                    loadMoreButton
                 }
             }
         )
@@ -167,18 +168,42 @@ struct NotificationsView: View {
                 description: Text(error)
             )
         } else if vm.notifications.isEmpty {
-            ContentUnavailableView("profile.no_notifications", systemImage: "bell.slash")
+            VStack {
+                ContentUnavailableView("profile.no_notifications", systemImage: "bell.slash")
+                loadMoreButton
+            }
         } else {
             ScrollView {
                 LazyVStack(spacing: 8) {
                     ForEach(vm.notifications) { notif in
                         linked(notif).padding(.horizontal, 12)
                     }
+                    loadMoreButton
                 }
                 .padding(.vertical, 10)
             }
             .softScrollEdges()
             .circleRefreshable { await vm.loadNotifications() }
+        }
+    }
+
+    @ViewBuilder
+    private var loadMoreButton: some View {
+        if vm.hasMoreNotifications {
+            Button {
+                Task { await vm.loadMoreNotifications() }
+            } label: {
+                Group {
+                    if vm.isLoadingNotifications {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Text("profile.load_more").font(.subheadline.weight(.medium))
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
     }
 

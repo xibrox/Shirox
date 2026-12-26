@@ -13,14 +13,16 @@ struct JellyfinPage: View {
     }
 }
 
-/// A show opens its page; a film or an episode plays.
+/// A show or a film opens its page; an episode plays, and so does a film in a row of what's being
+/// watched.
 struct JellyfinItemLink<Label: View>: View {
     let item: JellyfinItem
+    var playsFilms = false
     @ViewBuilder let label: () -> Label
 
     var body: some View {
-        if item.type == "Series" {
-            NavigationLink { JellyfinSeriesView(series: item) } label: { label() }
+        if item.type == "Series" || (item.type == "Movie" && !playsFilms) {
+            NavigationLink { JellyfinTitlePage(title: item) } label: { label() }
         } else {
             Button { Task { await JellyfinPlaybackCoordinator.shared.play(item: item) } } label: { label() }
         }
@@ -74,7 +76,7 @@ struct JellyfinHomeRow: View {
                 }
             } else {
                 HomeShelf(items: feed.watching) { item in
-                    JellyfinItemLink(item: item) { JellyfinContinueCard(item: item) }
+                    JellyfinItemLink(item: item, playsFilms: true) { JellyfinContinueCard(item: item) }
                         .pressable()
                         .frame(width: 240)
                 }

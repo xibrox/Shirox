@@ -14,6 +14,11 @@ final class SearchViewModel: ObservableObject {
     /// Kinds whose Simkl search failed while others worked.
     @Published var simklFailedKinds: [MediaKind] = []
 
+    /// The tracker's search has more results than the ones shown.
+    private(set) var hasMoreResults = false
+    private var resultsPage = 1
+    private var isLoadingMore = false
+
     private(set) var isUsingModule = false
     private var searchTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
@@ -99,6 +104,8 @@ final class SearchViewModel: ObservableObject {
                         var seen = Set<String>()
                         aniListResults = res.filter { seen.insert($0.uniqueId).inserted }
                         moduleResults = []
+                        resultsPage = 1
+                        hasMoreResults = !res.isEmpty
                     }
                 }
             } catch {
@@ -109,6 +116,27 @@ final class SearchViewModel: ObservableObject {
             if !Task.isCancelled {
                 isLoading = false
             }
+        }
+    }
+
+    /// The next page of results, once the last one shown comes up. From the tracker the others came
+    /// from, which with the first one down isn't the first.
+    func loadMoreResults(after media: Media) {
+        guard hasMoreResults, !isLoadingMore, !isLoading, media.uniqueId == aniListResults.last?.uniqueId,
+              let provider = ProviderManager.shared.orderedProviders.first(where: { $0.providerType == media.provider })
+        else { return }
+        let q = query.trimmingCharacters(in: .whitespaces)
+        isLoadingMore = true
+        Task {
+            defer { isLoadingMore = false }
+            guard let more = try? await provider.search(q, page: resultsPage + 1),
+                  // Another search took its place meanwhile.
+                  aniListResults.last?.uniqueId == media.uniqueId else { return }
+            resultsPage += 1
+            var seen = Set(aniListResults.map(\.uniqueId))
+            let new = more.filter { seen.insert($0.uniqueId).inserted }
+            aniListResults += new
+            hasMoreResults = !new.isEmpty
         }
     }
 

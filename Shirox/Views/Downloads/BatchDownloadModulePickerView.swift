@@ -8,6 +8,8 @@ struct BatchDownloadModulePickerView: View {
     let animeTitle: String
     let episodeNumbers: [Int]
     let imageUrl: String
+    /// How a module's list lines up with the season the numbers count in, for a Simkl season.
+    var seasonNumbering: ModuleSeasonNumbering?
     let onDismiss: () -> Void
 
     @EnvironmentObject private var moduleManager: ModuleManager
@@ -31,7 +33,8 @@ struct BatchDownloadModulePickerView: View {
                         mediaId: mediaId,
                         animeTitle: animeTitle,
                         episodeNumbers: episodeNumbers,
-                        imageUrl: imageUrl
+                        imageUrl: imageUrl,
+                        seasonNumbering: seasonNumbering
                     ) { streams, searchItem in
                         streamPickerItem = StreamPickerItem(streams: streams, searchItem: searchItem, module: module)
                     }
@@ -58,14 +61,19 @@ struct BatchDownloadModulePickerView: View {
                 let imgUrl = imageUrl
                 let mId = mediaId
                 let mTitle = animeTitle
+                let numbering = seasonNumbering
                 
                 // Fetch episodes once to get the EpisodeLink objects
                 Task {
                     let r = ModuleJSRunner()
                     do {
                         try await r.load(module: mod)
-                        let allEpisodes = try await r.fetchEpisodes(url: item.href)
-                        
+                        let list = try await r.fetchEpisodes(url: item.href)
+                        let allEpisodes = numbering?.seasonEpisodes(in: list) ?? list
+                        // The batch reads each episode's streams through the module in use, which
+                        // may not be the one picked here.
+                        _ = await ModuleManager.shared.selectAndAwaitReady(mod)
+
                         DownloadManager.shared.batchDownload(
                             mediaTitle: mTitle,
                             imageUrl: imgUrl,
@@ -141,13 +149,15 @@ private final class BatchDownloadModuleRowViewModel: ObservableObject {
     let mediaId: Int?
     let episodeNumbers: [Int]
     let imageUrl: String
+    let seasonNumbering: ModuleSeasonNumbering?
     private let originalAnimeTitle: String
 
     private var runner: ModuleJSRunner?
     private var currentTask: Task<Void, Never>?
 
-    init(module: ModuleDefinition, mediaId: Int?, animeTitle: String, episodeNumbers: [Int], imageUrl: String) {
+    init(module: ModuleDefinition, mediaId: Int?, animeTitle: String, episodeNumbers: [Int], imageUrl: String, seasonNumbering: ModuleSeasonNumbering?) {
         self.module = module
+        self.seasonNumbering = seasonNumbering
         self.mediaId = mediaId
         self.episodeNumbers = episodeNumbers
         self.imageUrl = imageUrl
@@ -197,7 +207,8 @@ private final class BatchDownloadModuleRowViewModel: ObservableObject {
         guard let r = runner else { return }
         state = .loading
         do {
-            let allEpisodes = try await r.fetchEpisodes(url: item.href)
+            let list = try await r.fetchEpisodes(url: item.href)
+            let allEpisodes = seasonNumbering?.seasonEpisodes(in: list) ?? list
             guard let firstEpNum = episodeNumbers.first,
                   let matched = allEpisodes.first(where: { $0.number == Double(firstEpNum) }) else {
                 settle(.error(String(localized: "downloads.could_not_find_episode \(episodeNumbers.first ?? 0)")))
@@ -233,6 +244,7 @@ private struct BatchDownloadModuleRow: View {
     @Namespace private var resultsZoom
 
     init(module: ModuleDefinition, mediaId: Int?, animeTitle: String, episodeNumbers: [Int], imageUrl: String,
+         seasonNumbering: ModuleSeasonNumbering?,
          onStreamsForPicker: @escaping ([StreamResult], SearchItem) -> Void) {
         self.module = module
         self.mediaId = mediaId
@@ -242,7 +254,7 @@ private struct BatchDownloadModuleRow: View {
         self.onStreamsForPicker = onStreamsForPicker
         _rowVm = StateObject(wrappedValue: BatchDownloadModuleRowViewModel(
             module: module, mediaId: mediaId, animeTitle: animeTitle,
-            episodeNumbers: episodeNumbers, imageUrl: imageUrl
+            episodeNumbers: episodeNumbers, imageUrl: imageUrl, seasonNumbering: seasonNumbering
         ))
     }
 
@@ -341,7 +353,7 @@ private struct BatchDownloadModuleRow: View {
         switch rowVm.state {
         case .idle: return String(localized: "downloads.search_stopped")
         case .loading: return String(localized: "downloads.searching \(rowVm.searchTitle)")
-        case .searchResults(let items): return items.count == 1 ? "1 result" : "\(items.count) results"
+        case .searchResults(let items): return String(localized: "downloads.results \(items.count)")
         case .downloading(let current, let total): return String(localized: "downloads.fetching_of \(current) \(total)")
         case .done: return String(localized: "downloads.queued")
         case .notFound: return rowVm.cloudflareURL != nil ? String(localized: "downloads.blocked_by_cloudflare") : String(localized: "common.no_results")

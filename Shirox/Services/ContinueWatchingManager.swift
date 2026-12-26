@@ -75,7 +75,15 @@ struct SimklTrackWrite: Equatable {
 
     // MARK: - Private Properties
 
+    #if os(tvOS)
+    /// An Apple TV app may keep only about a megabyte of settings.
     private let maxItems = 20
+    #else
+    private let maxItems = 100
+    #endif
+    /// How many keep every stream and subtitle they were found with. Later ones keep the stream
+    /// playing, which is looked up again if it has expired.
+    private static let fullItems = 20
     /// Internal rather than private so the backup section can stamp it into an export and
     /// refuse a file written under a different one.
     static let currentDataVersion = 2
@@ -341,6 +349,7 @@ struct SimklTrackWrite: Equatable {
                         availableEpisodes: availableEpisodes,
                         isAiring: isAiring,
                         detailHref: existing.detailHref,
+                        lastWatchedAt: existing.lastWatchedAt,
                         aniListUpdatedAt: entry.updatedAt
                     ) {
                         newItems.insert(placeholder, at: 0)
@@ -372,7 +381,7 @@ struct SimklTrackWrite: Equatable {
             }
             
             // Sort by date and keep unique
-            items = Array(newItems.sorted { cwSortOrder($0, $1) }.prefix(maxItems))
+            items = Array(newItems.sorted(by: ContinueWatchingItem.comesBefore).prefix(maxItems))
             persist()
         } catch {
             // No internet → expected silent failure; anything else is worth logging.
@@ -447,7 +456,7 @@ struct SimklTrackWrite: Equatable {
                     newItems.insert(placeholder, at: 0)
                 }
             }
-            items = Array(newItems.sorted { cwSortOrder($0, $1) }.prefix(maxItems))
+            items = Array(newItems.sorted(by: ContinueWatchingItem.comesBefore).prefix(maxItems))
             persist()
         } catch {
             if !ProviderManager.isOfflineError(error) {
@@ -934,7 +943,7 @@ struct SimklTrackWrite: Equatable {
                     aniListID: aniListID, moduleId: moduleId, mediaTitle: mediaTitle,
                     imageUrl: imageUrl, totalEpisodes: totalEpisodes ?? existing.totalEpisodes,
                     availableEpisodes: availableEpisodes, isAiring: isAiring ?? existing.isAiring, detailHref: detailHref ?? existing.detailHref,
-                    id: existing.id
+                    lastWatchedAt: existing.lastWatchedAt, id: existing.id
                 ) {
                     arr.insert(updated, at: 0)
                 } else {
@@ -1417,27 +1426,19 @@ struct SimklTrackWrite: Equatable {
 
     // MARK: - Sort
 
-    /// Sort order: (1) items with progress bar, by lastWatchedAt desc;
-    /// (2) AniList placeholders (no progress), by aniListUpdatedAt desc.
-    private func cwSortOrder(_ a: ContinueWatchingItem, _ b: ContinueWatchingItem) -> Bool {
-        let aHasProgress = a.watchedSeconds > 0
-        let bHasProgress = b.watchedSeconds > 0
-        if aHasProgress != bHasProgress { return aHasProgress }
-        if aHasProgress {
-            return a.lastWatchedAt > b.lastWatchedAt
-        }
-        // Both are AniList placeholders — sort by AniList updatedAt (unix timestamp)
-        let aUpdated = a.aniListUpdatedAt ?? 0
-        let bUpdated = b.aniListUpdatedAt ?? 0
-        return aUpdated > bUpdated
-    }
-
     // MARK: - Persistence
 
     private func persist() {
-        items = items.sorted { cwSortOrder($0, $1) }
+        items = items.sorted(by: ContinueWatchingItem.comesBefore)
         do {
-            let data = try JSONEncoder().encode(items)
+            let stored = items.enumerated().map { index, item in
+                guard index >= Self.fullItems else { return item }
+                var slim = item
+                slim.allStreams = nil
+                slim.allSubtitles = nil
+                return slim
+            }
+            let data = try JSONEncoder().encode(stored)
             UserDefaults.standard.set(data, forKey: Keys.storage)
             let watchedData = try JSONEncoder().encode(watchedKeys)
             UserDefaults.standard.set(watchedData, forKey: Keys.watched)
@@ -1504,7 +1505,7 @@ struct SimklTrackWrite: Equatable {
         }
         if let data = UserDefaults.standard.data(forKey: Keys.storage),
            let decoded = try? JSONDecoder().decode([ContinueWatchingItem].self, from: data) {
-            items = Self.strippingImportPrefixes(decoded).sorted { cwSortOrder($0, $1) }
+            items = Self.strippingImportPrefixes(decoded).sorted(by: ContinueWatchingItem.comesBefore)
         }
         if let wdata = UserDefaults.standard.data(forKey: Keys.watched),
            let wdecoded = try? JSONDecoder().decode(Set<String>.self, from: wdata) {

@@ -22,7 +22,7 @@ import Foundation
     /// Upsert: one item per mangaHref, newest first, capped at `max`.
     nonisolated static func upsert(_ item: MangaReadingItem,
                                    into items: [MangaReadingItem],
-                                   max: Int = 20) -> [MangaReadingItem] {
+                                   max: Int = 100) -> [MangaReadingItem] {
         var arr = items.filter { $0.mangaHref != item.mangaHref }
         arr.insert(item, at: 0)
         if arr.count > max { arr = Array(arr.prefix(max)) }

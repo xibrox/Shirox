@@ -32,15 +32,18 @@ final class JellyfinService {
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    private static let itemFields = "PrimaryImageAspectRatio,Overview,IndexNumber,SeriesId,SeriesPrimaryImage"
+    private static let itemFields = "PrimaryImageAspectRatio,Overview,Genres,IndexNumber,SeriesId,SeriesPrimaryImage"
 
     func views() async throws -> [JellyfinItem] {
         try await get("UserViews", as: JellyfinItemsResponse.self).items
     }
 
+    /// How many titles of the library one request brings.
+    nonisolated static let pageSize = 100
+
     func items(parentId: String?, searchTerm: String?,
                includeTypes: [String] = ["Series", "Movie"],
-               newestFirst: Bool = false, limit: Int = 100) async throws -> [JellyfinItem] {
+               newestFirst: Bool = false, startIndex: Int = 0, limit: Int = JellyfinService.pageSize) async throws -> [JellyfinItem] {
         var q = [
             URLQueryItem(name: "userId", value: try userId()),
             URLQueryItem(name: "Recursive", value: "true"),
@@ -48,6 +51,7 @@ final class JellyfinService {
             URLQueryItem(name: "SortOrder", value: newestFirst ? "Descending" : "Ascending"),
             URLQueryItem(name: "Fields", value: Self.itemFields),
             URLQueryItem(name: "IncludeItemTypes", value: includeTypes.joined(separator: ",")),
+            URLQueryItem(name: "StartIndex", value: String(startIndex)),
             URLQueryItem(name: "Limit", value: String(limit))
         ]
         if let parentId { q.append(URLQueryItem(name: "ParentId", value: parentId)) }
@@ -113,6 +117,21 @@ final class JellyfinService {
         try await items(parentId: nil, searchTerm: nil, newestFirst: true, limit: 20)
     }
 
+    /// Marks an episode, a film, or all of a season or show watched on the server, or clears that
+    /// along with where it was stopped.
+    func setPlayed(_ played: Bool, itemId: String) async throws {
+        var req = URLRequest(url: try base().appendingPathComponent("Users/\(try userId())/PlayedItems/\(itemId)"))
+        req.httpMethod = played ? "POST" : "DELETE"
+        req.setValue(auth.authorizationHeader(), forHTTPHeaderField: "Authorization")
+        let (_, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { throw ServiceError.badResponse }
+    }
+
+    /// One title, with where the user is in it now.
+    func item(id: String) async throws -> JellyfinItem {
+        try await get("Users/\(try userId())/Items/\(id)", as: JellyfinItem.self)
+    }
+
     // MARK: - Stream resolution
 
     func resolveStream(itemId: String) async throws -> URL {
@@ -162,6 +181,9 @@ final class JellyfinService {
 
     // MARK: - Progress sync (fire-and-forget)
 
+    /// The server knows where playing stopped, so a page showing it can ask again.
+    nonisolated static let playbackStopped = Notification.Name("jellyfinPlaybackStopped")
+
     func reportStart(itemId: String, positionSeconds: Double) {
         postPlayState("Sessions/Playing", itemId: itemId, positionSeconds: positionSeconds, isPaused: false)
     }
@@ -169,11 +191,16 @@ final class JellyfinService {
         postPlayState("Sessions/Playing/Progress", itemId: itemId, positionSeconds: positionSeconds, isPaused: isPaused)
     }
     func reportStopped(itemId: String, positionSeconds: Double) {
-        postPlayState("Sessions/Playing/Stopped", itemId: itemId, positionSeconds: positionSeconds, isPaused: false)
+        let sent = postPlayState("Sessions/Playing/Stopped", itemId: itemId, positionSeconds: positionSeconds, isPaused: false)
+        Task {
+            await sent?.value
+            NotificationCenter.default.post(name: Self.playbackStopped, object: nil)
+        }
     }
 
-    private func postPlayState(_ path: String, itemId: String, positionSeconds: Double, isPaused: Bool) {
-        guard let base = auth.serverURL else { return }
+    @discardableResult
+    private func postPlayState(_ path: String, itemId: String, positionSeconds: Double, isPaused: Bool) -> Task<Void, Never>? {
+        guard let base = auth.serverURL else { return nil }
         var req = URLRequest(url: base.appendingPathComponent(path))
         req.httpMethod = "POST"
         req.setValue(auth.authorizationHeader(), forHTTPHeaderField: "Authorization")
@@ -184,6 +211,6 @@ final class JellyfinService {
             "IsPaused": isPaused
         ]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        Task { _ = try? await URLSession.shared.data(for: req) }
+        return Task { [req] in _ = try? await URLSession.shared.data(for: req) }
     }
 }

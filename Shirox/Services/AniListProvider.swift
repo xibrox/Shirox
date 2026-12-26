@@ -70,8 +70,8 @@ final class AniListProvider: MediaProvider {
         try await AniListService.shared.topRated().map { mapMedia($0) }
     }
 
-    func search(_ query: String) async throws -> [Media] {
-        try await AniListService.shared.search(keyword: query).map { mapMedia($0) }
+    func search(_ query: String, page: Int) async throws -> [Media] {
+        try await AniListService.shared.search(keyword: query, page: page).map { mapMedia($0) }
     }
 
     func detail(id: Int) async throws -> Media {
@@ -131,6 +131,11 @@ final class AniListProvider: MediaProvider {
         return try await fetchProfile(userId: userId)
     }
 
+    func laterFavourites(userId: Int, batch: Int) async throws -> (media: [Media], hasMore: Bool) {
+        let found = try await AniListSocialService.shared.fetchLaterFavourites(userId: userId, batch: batch)
+        return (found.media.map { mapMedia($0) }, found.hasMore)
+    }
+
     func fetchProfile(userId: Int) async throws -> UserProfile {
         mapUser(try await AniListSocialService.shared.fetchProfile(userId: userId))
     }
@@ -142,8 +147,8 @@ final class AniListProvider: MediaProvider {
         return result.activities.map { mapActivity($0) }
     }
 
-    func fetchNotifications() async throws -> [ProviderNotification] {
-        try await AniListSocialService.shared.fetchNotifications(filter: .all).map { mapNotification($0) }
+    func fetchNotifications(page: Int) async throws -> [ProviderNotification] {
+        try await AniListSocialService.shared.fetchNotifications(filter: .all, page: page).map { mapNotification($0) }
     }
 
     func postStatus(_ text: String) async throws {

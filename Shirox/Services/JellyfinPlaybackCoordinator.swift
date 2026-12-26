@@ -25,11 +25,16 @@ final class JellyfinPlaybackCoordinator {
 
     func play(item: JellyfinItem) async {
         do {
-            let url = try await JellyfinService.shared.resolveStream(itemId: item.id)
+            let stream: StreamResult
+            if let downloaded = await downloadedStream(for: item) {
+                stream = downloaded
+            } else {
+                stream = StreamResult(title: item.displayTitle,
+                                      url: try await JellyfinService.shared.resolveStream(itemId: item.id), headers: [:])
+            }
             let resume = item.userData?.playbackPositionTicks.map { JellyfinTicks.seconds(fromTicks: $0) }
             let imageUrl = JellyfinService.shared.imageURL(for: item, maxHeight: 720)?.absoluteString ?? ""
 
-            let stream = StreamResult(title: item.displayTitle, url: url, headers: [:])
             let context = PlayerContext(
                 mediaTitle: item.seriesName ?? item.name,
                 episodeNumber: item.indexNumber ?? 1,
@@ -60,6 +65,41 @@ final class JellyfinPlaybackCoordinator {
             Logger.shared.log("[Jellyfin] play failed: \(error)", type: "Error")
         }
     }
+
+    /// The copy on the device, when it's been downloaded.
+    private func downloadedStream(for item: JellyfinItem) async -> StreamResult? {
+        #if os(tvOS)
+        return nil
+        #else
+        guard let download = DownloadManager.shared.items.first(where: { $0.episodeHref == item.id && $0.state == .completed })
+        else { return nil }
+        return await DownloadManager.shared.getStream(for: download)
+        #endif
+    }
+
+    #if !os(tvOS)
+    /// Downloads episodes or a film from the server, in the order given.
+    func download(_ items: [JellyfinItem]) async {
+        for item in items {
+            do {
+                let url = try await JellyfinService.shared.resolveStream(itemId: item.id)
+                let context = DownloadContext(
+                    mediaTitle: item.downloadTitle,
+                    episodeNumber: item.indexNumber ?? 1,
+                    episodeTitle: item.type == "Episode" ? item.name : nil,
+                    imageUrl: JellyfinService.shared.posterURL(for: item)?.absoluteString ?? "",
+                    aniListID: nil, moduleId: nil, detailHref: nil,
+                    episodeHref: item.id, streamTitle: "Jellyfin", totalEpisodes: nil)
+                DownloadManager.shared.download(stream: StreamResult(title: "Jellyfin", url: url, headers: [:]),
+                                                episodeHref: item.id, context: context)
+            } catch {
+                Logger.shared.log("[Jellyfin] download failed: \(error)", type: "Error")
+                ToastManager.shared.show(
+                    message: String(localized: "shared.download_failed \(item.downloadTitle) \(item.indexNumber ?? 1)"), type: .error)
+            }
+        }
+    }
+    #endif
 
     // MARK: - Next Up
 

@@ -10,6 +10,9 @@ final class ProfileViewModel: ObservableObject {
 
     @Published var notifications: [ProviderNotification] = []
     private var allNotifications: [ProviderNotification] = []
+    private var notificationPage = 1
+    /// There may be older notifications than the ones loaded.
+    @Published private(set) var hasMoreNotifications = false
     @Published var followers: [UserProfile] = []
     @Published var hasNextFollowersPage = false
     private var currentFollowersPage = 1
@@ -17,6 +20,11 @@ final class ProfileViewModel: ObservableObject {
     @Published var following: [UserProfile] = []
     @Published var hasNextFollowingPage = false
     private var currentFollowingPage = 1
+
+    /// AniList sends 25 favourites with the profile; the rest load as the list is scrolled.
+    private var favouriteBatch = 0
+    private var hasMoreFavourites = false
+    private var isLoadingFavourites = false
 
     @Published var isTogglingFollow = false
 
@@ -77,6 +85,8 @@ final class ProfileViewModel: ObservableObject {
             do {
                 let fetched = try await ProviderManager.shared.call { try await $0.fetchProfile(userId: userId) }
                 user = fetched
+                favouriteBatch = 0
+                hasMoreFavourites = fetched.provider == .anilist && (fetched.favourites?.count ?? 0) >= 25
                 usingCachedData = false
                 profileLoadFailed = false
                 ProfileCacheStore.shared.saveProfile(fetched, provider: key, userId: userId)
@@ -97,6 +107,22 @@ final class ProfileViewModel: ObservableObject {
                 return
             }
         }
+    }
+
+    /// The next favourites, when one near the end of those here comes on screen.
+    func loadMoreFavourites(after media: Media) async {
+        guard hasMoreFavourites, !isLoadingFavourites, let user, let shown = user.favourites,
+              shown.suffix(6).contains(where: { $0.id == media.id }) else { return }
+        isLoadingFavourites = true
+        defer { isLoadingFavourites = false }
+        let batch = favouriteBatch
+        guard let next = try? await AniListProvider.shared.laterFavourites(userId: user.id, batch: batch),
+              // The profile may have been refreshed, or be another one's, by now.
+              self.user?.id == user.id, favouriteBatch == batch, self.user?.favourites?.count == shown.count else { return }
+        let ids = Set(shown.map(\.id))
+        self.user?.favourites = shown + next.media.filter { !ids.contains($0.id) }
+        favouriteBatch += 1
+        hasMoreFavourites = next.hasMore
     }
 
     func loadActivity(userId: Int, feed: ActivityFeed? = nil, loadMore: Bool = false) async {
@@ -137,6 +163,8 @@ final class ProfileViewModel: ObservableObject {
         if let filter { notificationFilter = filter }
         if filterOnly {
             notifications = applyNotificationFilter(allNotifications)
+            // None of this kind among the ones here: look further back.
+            if notifications.isEmpty { await loadMoreNotifications() }
             return
         }
         isLoadingNotifications = true
@@ -153,10 +181,31 @@ final class ProfileViewModel: ObservableObject {
         }
         notificationsUnsupported = false
         do {
-            allNotifications = try await provider.fetchNotifications()
+            allNotifications = try await provider.fetchNotifications(page: 1)
+            notificationPage = 1
+            hasMoreNotifications = !allNotifications.isEmpty
             notifications = applyNotificationFilter(allNotifications)
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    /// Older notifications, a page at a time: up to four when the filter in use hides them all, so
+    /// a press brings something to see.
+    func loadMoreNotifications() async {
+        guard hasMoreNotifications, !isLoadingNotifications, let provider = ProviderManager.shared.notificationsProvider else { return }
+        isLoadingNotifications = true
+        defer { isLoadingNotifications = false }
+        let shown = notifications.count
+        for _ in 0..<4 {
+            guard let older = try? await provider.fetchNotifications(page: notificationPage + 1) else { return }
+            notificationPage += 1
+            hasMoreNotifications = !older.isEmpty
+            // New ones arriving push the pages along, and the last of one comes again on the next.
+            let known = Set(allNotifications.map(\.id))
+            allNotifications += older.filter { !known.contains($0.id) }
+            notifications = applyNotificationFilter(allNotifications)
+            if notifications.count > shown || !hasMoreNotifications { return }
         }
     }
 

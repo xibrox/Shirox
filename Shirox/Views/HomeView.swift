@@ -181,11 +181,11 @@ struct HomeView: View {
         var sections: [FullScreenHome.Section] = []
         if !continueWatching.items.isEmpty {
             sections.append(.init(id: "watching", title: String(localized: "shared.watching"),
-                                  pages: continueWatching.items.map { .watching($0) }))
+                                  pages: continueWatching.items.map { .watching($0) }, isList: true))
         }
         if !mangaProgress.items.isEmpty {
             sections.append(.init(id: "reading", title: String(localized: "shared.reading"),
-                                  pages: mangaProgress.items.map { .reading($0) }))
+                                  pages: mangaProgress.items.map { .reading($0) }, isList: true))
         }
         if !jellyfin.isEmpty {
             // A show just added may be the one being watched.
@@ -340,25 +340,8 @@ struct HomeView: View {
             }
             // Outside the ScrollView, where a navigation destination is honoured.
             .continueWatchingNavigation($cwNavTarget)
-            #if os(iOS)
-            .navigationDestinationCompat(item: $readingDetail) { item in
-                MangaDetailView(item: SearchItem(title: item.mangaTitle, image: item.coverImage, href: item.mangaHref),
-                                moduleId: item.moduleId.isEmpty ? nil : item.moduleId)
-            }
-            .fullScreenCover(item: $readerContext) { ctx in
-                MangaReaderView(context: ctx)
-            }
-            #elseif os(macOS)
-            .navigationDestinationCompat(item: $readingDetail) { item in
-                MangaDetailView(item: SearchItem(title: item.mangaTitle, image: item.coverImage, href: item.mangaHref),
-                                moduleId: item.moduleId.isEmpty ? nil : item.moduleId)
-            }
-            // The reader opens in a window of its own.
-            .onChangeOf(readerContext?.id) { _ in
-                guard let ctx = readerContext else { return }
-                MacReaderWindowManager.shared.open(ctx)
-                readerContext = nil
-            }
+            #if !os(tvOS)
+            .continueReadingNavigation(readerContext: $readerContext, detailItem: $readingDetail)
             #endif
         }
         .toolbarBackgroundHidden()

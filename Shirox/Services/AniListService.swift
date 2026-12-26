@@ -135,10 +135,10 @@ final class AniListService {
         )
     }
 
-    func search(keyword: String) async throws -> [AniListMedia] {
+    func search(keyword: String, page: Int = 1) async throws -> [AniListMedia] {
         let query = """
-        query ($search: String) {
-          Page(page: 1, perPage: \(DataSaver.rowLength(25))) {
+        query ($search: String, $page: Int) {
+          Page(page: $page, perPage: \(DataSaver.rowLength(25))) {
             media(search: $search, type: ANIME, sort: SEARCH_MATCH, isAdult: false) {
               id
               title { romaji english native }
@@ -150,7 +150,7 @@ final class AniListService {
           }
         }
         """
-        return try await fetchPage(query: query, variables: ["search": keyword])
+        return try await fetchPage(query: query, variables: ["search": keyword, "page": page])
     }
 
     /// Covers for titles that came without one — a module's search results, say — in one

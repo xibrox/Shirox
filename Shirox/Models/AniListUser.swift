@@ -8,7 +8,7 @@ struct AniListUser: Identifiable, Codable {
     let bannerImage: String?
     var isFollowing: Bool?
     let statistics: AniListUserStatistics?
-    let favourites: AniListFavourites?
+    var favourites: AniListFavourites?
 }
 
 struct AniListUserAvatar: Codable {
@@ -51,9 +51,11 @@ struct ScoreStatistic: Codable {
 }
 
 struct AniListFavourites: Codable {
-    let anime: AniListFavouriteConnection?
+    var anime: AniListFavouriteConnection?
 }
 
 struct AniListFavouriteConnection: Codable {
-    let nodes: [AniListMedia]?
+    struct PageInfo: Codable { let hasNextPage: Bool? }
+    var nodes: [AniListMedia]?
+    var pageInfo: PageInfo?
 }

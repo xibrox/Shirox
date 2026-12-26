@@ -37,7 +37,8 @@ final class BrowseViewModel: ObservableObject {
             let deduped = newItems.filter { seen.insert($0.uniqueId).inserted }
             items.append(contentsOf: deduped)
             currentPage = nextPage
-            if newItems.count < 20 { hasMore = false }
+            // Data Saver asks for shorter pages, so a full one can hold fewer than 20.
+            if newItems.count < DataSaver.rowLength(20) { hasMore = false }
         } catch {
             self.error = error.localizedDescription
         }

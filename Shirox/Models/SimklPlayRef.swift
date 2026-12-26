@@ -23,6 +23,19 @@ struct ModuleSeasonNumbering: Equatable {
     func offset(forListCount listCount: Int) -> Int {
         seasonCount > 0 && listCount > seasonCount ? offset : 0
     }
+
+    /// The season's episodes out of a module's list, numbered from 1: cut from a page listing every
+    /// season, or counted back on the season's own page when that goes on from the season before.
+    func seasonEpisodes(in list: [EpisodeLink]) -> [EpisodeLink] {
+        let start = offset(forListCount: list.count)
+        if start > 0 {
+            return list.dropFirst(start).prefix(seasonCount).enumerated().map {
+                EpisodeLink(number: Double($0.offset + 1), href: $0.element.href)
+            }
+        }
+        guard let first = list.map(\.number).min(), first > Double(seasonCount) else { return list }
+        return list.map { EpisodeLink(number: $0.number - first + 1, href: $0.href) }
+    }
 }
 
 /// Simkl seasons and module episode numbers.

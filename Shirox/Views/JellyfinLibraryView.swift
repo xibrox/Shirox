@@ -7,6 +7,9 @@ struct JellyfinLibraryView: View {
     @State private var items: [JellyfinItem] = []
     @State private var watching: [JellyfinItem] = []
     @State private var isLoading = false
+    /// The server has more titles than the ones shown.
+    @State private var hasMore = false
+    @State private var isLoadingMore = false
     @State private var error: String?
     @State private var searchTask: Task<Void, Never>?
     @Environment(\.usesFullScreenGrid) private var isFullScreen
@@ -90,8 +93,24 @@ struct JellyfinLibraryView: View {
             ForEach(items) { item in
                 JellyfinItemLink(item: item) { JellyfinPosterCard(item: item) }
                     .buttonStyle(.plain)
+                    .onAppear { if item.id == items.last?.id { Task { await loadMore() } } }
             }
         }
+    }
+
+    /// The library comes a page at a time, the next as the last title shown comes up.
+    private func loadMore() async {
+        guard hasMore, !isLoadingMore, !isLoading else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        let shown = items
+        guard let next = try? await JellyfinService.shared.items(
+            parentId: nil, searchTerm: query.isEmpty ? nil : query, startIndex: shown.count),
+            // A search meanwhile put other titles there.
+            items == shown else { return }
+        let known = Set(shown.map(\.id))
+        items += next.filter { !known.contains($0.id) }
+        hasMore = next.count == JellyfinService.pageSize
     }
 
     private func loadInitial() async {
@@ -100,6 +119,7 @@ struct JellyfinLibraryView: View {
             async let all = JellyfinService.shared.items(parentId: nil, searchTerm: nil)
             watching = (try? await JellyfinService.shared.continueItems()) ?? []
             items = try await all
+            hasMore = items.count == JellyfinService.pageSize
         } catch {
             self.error = String(localized: "library.couldnt_load_your_library")
         }
@@ -120,6 +140,7 @@ struct JellyfinLibraryView: View {
         do {
             items = try await JellyfinService.shared.items(
                 parentId: nil, searchTerm: query.isEmpty ? nil : query)
+            hasMore = items.count == JellyfinService.pageSize
         } catch {
             self.error = String(localized: "library.search_failed")
         }

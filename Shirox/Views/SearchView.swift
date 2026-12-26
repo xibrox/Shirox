@@ -406,6 +406,7 @@ struct SearchView: View {
                         } card: {
                             AniListCardView(media: media)
                         }
+                        .onAppear { vm.loadMoreResults(after: media) }
                     }
                 } else {
                     ForEach(vm.moduleResults) { item in

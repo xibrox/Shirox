@@ -9,7 +9,7 @@ struct UserProfile: Identifiable, Codable, Sendable {
     let bannerImage: String?
     var isFollowing: Bool?
     let statistics: ProfileStatistics?
-    let favourites: [Media]?
+    var favourites: [Media]?
 
     init(id: Int, provider: ProviderType, name: String, about: String? = nil, avatarURL: String?,
          bannerImage: String?, isFollowing: Bool?, statistics: ProfileStatistics?,

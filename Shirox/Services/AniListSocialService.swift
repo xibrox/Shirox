@@ -90,7 +90,7 @@ final class AniListSocialService {
         let signedIn = AniListAuthManager.shared.isLoggedIn
         // `isFollowing` is relative to the viewer, so it only means something signed in.
         let following = signedIn ? """
-          Page(perPage: 25) {
+          Page(perPage: 50) {
             mediaList(mediaId: $id, isFollowing: true, sort: UPDATED_TIME_DESC) {
               status score(format: POINT_10_DECIMAL) progress
               user { id name avatar { large } }
@@ -136,12 +136,33 @@ final class AniListSocialService {
                 scores { score count }
               }
             }
-            favourites { anime { nodes { id title { romaji english native } coverImage { large extraLarge } } } }
+            favourites { anime(page: 1) { \(Self.favouriteFields) } }
           }
         }
         """
         let r: Response = try await performQuery(query: q, variables: ["id": userId], auth: true)
         return r.data.User
+    }
+
+    private static let favouriteFields = """
+    nodes { id title { romaji english native } coverImage { large extraLarge } } pageInfo { hasNextPage }
+    """
+
+    /// AniList hands out favourites 25 at a time whatever is asked for, and answers at most eight
+    /// pages of them in one request.
+    nonisolated static func favouritePages(batch: Int) -> ClosedRange<Int> { (batch * 8 + 2)...(batch * 8 + 9) }
+
+    /// The next favourites after the 25 that came with the profile, up to 200 at a time.
+    func fetchLaterFavourites(userId: Int, batch: Int) async throws -> (media: [AniListMedia], hasMore: Bool) {
+        struct UserPart: Decodable { let favourites: [String: AniListFavouriteConnection] }
+        struct ResponseData: Decodable { let User: UserPart }
+        struct Response: Decodable { let data: ResponseData }
+        let numbers = Self.favouritePages(batch: batch)
+        let pages = numbers.map { "p\($0): anime(page: \($0)) { \(Self.favouriteFields) }" }.joined(separator: "\n")
+        let q = "query($id: Int) { User(id: $id) { favourites { \(pages) } } }"
+        let r: Response = try await performQuery(query: q, variables: ["id": userId], auth: true)
+        let answers = numbers.compactMap { r.data.User.favourites["p\($0)"] }
+        return (answers.flatMap { $0.nodes ?? [] }, answers.last?.pageInfo?.hasNextPage == true)
     }
 
     // MARK: - Activity
@@ -296,15 +317,21 @@ final class AniListSocialService {
         return (r.data?.ToggleLikeV2?.likeCount ?? 0, r.data?.ToggleLikeV2?.isLiked ?? false)
     }
 
-    func fetchActivityReplies(activityId: Int) async throws -> [ActivityReply] {
+    /// The replies come 50 at a time, oldest first.
+    func fetchActivityReplies(activityId: Int, page: Int = 1) async throws -> (replies: [ActivityReply], hasNextPage: Bool) {
         struct ResponseData: Decodable { let Page: PageData }
         struct Response: Decodable {
             let data: ResponseData
         }
-        struct PageData: Decodable { let activityReplies: [ActivityReply] }
+        struct PageInfo: Decodable { let hasNextPage: Bool? }
+        struct PageData: Decodable {
+            let pageInfo: PageInfo?
+            let activityReplies: [ActivityReply]
+        }
         let q = """
-        query($id: Int) {
-          Page(perPage: 50) {
+        query($id: Int, $page: Int) {
+          Page(page: $page, perPage: 50) {
+            pageInfo { hasNextPage }
             activityReplies(activityId: $id) {
               id text createdAt likeCount isLiked
               user { id name avatar { large } }
@@ -312,8 +339,8 @@ final class AniListSocialService {
           }
         }
         """
-        let r: Response = try await performQuery(query: q, variables: ["id": activityId], auth: true)
-        return r.data.Page.activityReplies
+        let r: Response = try await performQuery(query: q, variables: ["id": activityId, "page": page], auth: true)
+        return (r.data.Page.activityReplies, r.data.Page.pageInfo?.hasNextPage == true)
     }
 
     // MARK: - Social
@@ -364,7 +391,7 @@ final class AniListSocialService {
 
     // MARK: - Notifications
 
-    func fetchNotifications(filter: AniListNotificationFilter = .all) async throws -> [AniListNotification] {
+    func fetchNotifications(filter: AniListNotificationFilter = .all, page: Int = 1) async throws -> [AniListNotification] {
         struct ResponseData: Decodable { let Page: PageData }
         struct Response: Decodable {
             let data: ResponseData
@@ -385,21 +412,21 @@ final class AniListSocialService {
             let createdAt: Int?
         }
 
-        var variables: [String: Any] = [:]
+        var variables: [String: Any] = ["page": page]
         let varDecl: String
         let filterFragment: String
         if let types = filter.typeList {
             variables["types"] = types
-            varDecl = "$types: [NotificationType]"
+            varDecl = "$page: Int, $types: [NotificationType]"
             filterFragment = "type_in: $types, resetNotificationCount: true"
         } else {
-            varDecl = ""
+            varDecl = "$page: Int"
             filterFragment = "resetNotificationCount: true"
         }
 
         let q = """
-        query\(varDecl.isEmpty ? "" : "(\(varDecl))") {
-          Page(perPage: 50) {
+        query(\(varDecl)) {
+          Page(page: $page, perPage: 50) {
             notifications(\(filterFragment)) {
               __typename
               ... on AiringNotification { id episode contexts createdAt media { id title { romaji english } coverImage { large } } }

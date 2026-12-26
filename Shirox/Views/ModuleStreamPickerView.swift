@@ -606,7 +606,7 @@ private struct ModuleStreamRow: View {
         case .loading: return String(localized: "downloads.searching \(rowVm.searchTitle)")
         case .loadingEpisodes(let item): return String(localized: "downloads.loading_episodes_for \(item.title)")
         case .loadingStreams: return String(localized: "common.fetching_streams")
-        case .searchResults(let items): return items.count == 1 ? "1 result" : "\(items.count) results"
+        case .searchResults(let items): return String(localized: "downloads.results \(items.count)")
         case .selectingEpisode: return String(localized: "downloads.episode_wasnt_matched_pick_it \(episodeNumber)")
         case .notFound: return rowVm.cloudflareURL != nil ? String(localized: "downloads.blocked_by_cloudflare") : String(localized: "common.no_results")
         case .error: return rowVm.cloudflareURL != nil ? String(localized: "downloads.blocked_by_cloudflare") : String(localized: "common.couldnt_load")

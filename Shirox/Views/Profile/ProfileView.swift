@@ -213,7 +213,9 @@ struct ProfileView: View {
                     case .activity:
                         ProfileActivityView(vm: vm, userId: userId, isFullScreen: true)
                     case .favourites:
-                        ProfileFavouritesView(favourites: vm.user?.favourites, wallWidth: width)
+                        ProfileFavouritesView(favourites: vm.user?.favourites, wallWidth: width) { media in
+                            Task { await vm.loadMoreFavourites(after: media) }
+                        }
                             .padding(.top, 8)
                     case .stats:
                         ProfileStatsView(
@@ -251,7 +253,9 @@ struct ProfileView: View {
         case .favourites:
             ScrollView {
                 scrollableHeader
-                ProfileFavouritesView(favourites: vm.user?.favourites)
+                ProfileFavouritesView(favourites: vm.user?.favourites) { media in
+                    Task { await vm.loadMoreFavourites(after: media) }
+                }
             }
             .softScrollEdges()
         case .stats:

@@ -4,6 +4,8 @@ struct ProfileFavouritesView: View {
     let favourites: [Media]?
     /// The full-screen page's width: the favourites are a poster wall there.
     var wallWidth: CGFloat?
+    /// Called as a favourite comes on screen, so the ones after it can load.
+    var onShow: (Media) -> Void = { _ in }
 
     @State private var targetMediaId: Int?
 
@@ -44,6 +46,7 @@ struct ProfileFavouritesView: View {
                     AniListCardView(media: media)
                 }
                 .buttonStyle(PressStyle())
+                .onAppear { onShow(media) }
             }
         }
         .padding(16)
@@ -61,6 +64,7 @@ struct ProfileFavouritesView: View {
             }
             .buttonStyle(FullScreenPageStyle())
             .fullTitleContextMenu(media.title.displayTitle)
+            .onAppear { onShow(media) }
         }
     }
     #endif

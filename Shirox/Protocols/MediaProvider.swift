@@ -216,7 +216,7 @@ protocol MediaProvider: AnyObject {
     func lastSeasonCompleted() async throws -> [Media]
     func popular() async throws -> [Media]
     func topRated() async throws -> [Media]
-    func search(_ query: String) async throws -> [Media]
+    func search(_ query: String, page: Int) async throws -> [Media]
     func detail(id: Int) async throws -> Media
     func browse(category: BrowseCategory, page: Int) async throws -> [Media]
 
@@ -232,7 +232,7 @@ protocol MediaProvider: AnyObject {
 
     // Social
     func fetchActivity(filter: ActivityFeed, userId: Int, page: Int) async throws -> [UserActivity]
-    func fetchNotifications() async throws -> [ProviderNotification]
+    func fetchNotifications(page: Int) async throws -> [ProviderNotification]
 
     /// Whether this provider actually has a notifications endpoint.
     ///
@@ -267,6 +267,9 @@ extension MediaProvider {
         let (tR, sR, lR, pR, rR) = try await (t, s, l, p, r)
         return HomeFeed(trending: tR, seasonal: sR, lastSeason: lR, popular: pR, topRated: rR)
     }
+
+    /// The first page of a search, for a picker that shows only that.
+    func search(_ query: String) async throws -> [Media] { try await search(query, page: 1) }
 
     /// No last-season row unless a provider can actually answer the query.
     func lastSeasonCompleted() async throws -> [Media] { [] }

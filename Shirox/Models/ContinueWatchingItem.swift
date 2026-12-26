@@ -61,6 +61,25 @@ struct ContinueWatchingItem: Identifiable, Codable, Hashable {
     /// read and the episode never loaded. Optional, so saved items still decode.
     var playlistKey: String?
 
+    /// Everything out so far is watched: the card waits for an episode that hasn't aired.
+    var isCaughtUp: Bool {
+        guard streamUrl.isEmpty, let availableEpisodes else { return false }
+        let ongoing = isAiring ?? (totalEpisodes == nil || availableEpisodes < (totalEpisodes ?? 0))
+        return ongoing && episodeNumber > availableEpisodes
+    }
+
+    /// When the show was last watched, here or as its list says.
+    private var lastActivity: Date {
+        max(lastWatchedAt, aniListUpdatedAt.map { Date(timeIntervalSince1970: TimeInterval($0)) } ?? .distantPast)
+    }
+
+    /// The order of Continue Watching: what was watched last first, whether it stopped halfway or
+    /// has its next episode waiting. Shows with nothing new to watch come after.
+    static func comesBefore(_ a: ContinueWatchingItem, _ b: ContinueWatchingItem) -> Bool {
+        if a.isCaughtUp != b.isCaughtUp { return b.isCaughtUp }
+        return a.lastActivity > b.lastActivity
+    }
+
     /// True when this item refers to the episode identified by `number`/`href`.
     ///
     /// On a flat multi-season list episode *numbers* repeat (S1 1…12, S2 1…12), so matching an

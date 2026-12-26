@@ -90,10 +90,10 @@ final class MALProvider: MediaProvider {
         return HomeFeed(trending: t, seasonal: s, lastSeason: l, popular: p, topRated: r)
     }
 
-    func search(_ query: String) async throws -> [Media] {
+    func search(_ query: String, page: Int) async throws -> [Media] {
         try await officialOrJikan(
-            official: { try await MALOfficialDiscoveryService.shared.search(query, limit: 25) },
-            jikan: { try await MALDiscoveryService.shared.search(query) }
+            official: { try await MALOfficialDiscoveryService.shared.search(query, limit: 25, offset: (page - 1) * 25) },
+            jikan: { try await MALDiscoveryService.shared.search(query, page: page) }
         )
     }
 
@@ -183,7 +183,7 @@ final class MALProvider: MediaProvider {
     /// MyAnimeList has no notifications API. Declaring that lets callers route around MAL
     /// instead of reading its empty answer as "no notifications".
     var supportsNotifications: Bool { false }
-    func fetchNotifications() async throws -> [ProviderNotification] { [] }
+    func fetchNotifications(page: Int) async throws -> [ProviderNotification] { [] }
 
     func postStatus(_ text: String) async throws { throw ProviderError.unsupported }
     func toggleLike(id: Int, type: LikeableType) async throws -> Bool { throw ProviderError.unsupported }

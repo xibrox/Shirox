@@ -136,10 +136,11 @@ final class MALOfficialDiscoveryService {
         }
     }
 
-    func search(_ query: String, limit: Int) async throws -> [Node] {
+    func search(_ query: String, limit: Int, offset: Int = 0) async throws -> [Node] {
         try await get("anime", query: [
             URLQueryItem(name: "q", value: query),
-            URLQueryItem(name: "limit", value: "\(limit)")
+            URLQueryItem(name: "limit", value: "\(limit)"),
+            URLQueryItem(name: "offset", value: "\(offset)")
         ])
     }
 

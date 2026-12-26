@@ -17,9 +17,12 @@ struct ContinueReadingSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HomeRowHeader(title: String(localized: "shared.continue_reading"))
+            HomeRowHeader(title: String(localized: "shared.continue_reading")) {
+                NavigationLink { ContinueReadingPage() } label: { SeeAllLabel() }
+                    .pressable()
+            }
 
-            HomeShelf(items: items) { item in
+            HomeShelf(items: Array(items.prefix(20))) { item in
                 ContinueReadingLink(item: item, readerContext: $readerContext, detailItem: $detailItem,
                                     loadingHref: $loadingHref) {
                     ContinueReadingCardDisplay(item: item, isLoading: loadingHref == item.mangaHref)
@@ -38,20 +41,35 @@ struct ContinueReadingLink<Label: View>: View {
     @Binding var detailItem: MangaReadingItem?
     /// The manga being opened, one at a time.
     @Binding var loadingHref: String?
+    /// Shows what holding the item offers in a button beside it too.
+    var hasMenuButton = false
     @ViewBuilder let label: () -> Label
 
     var body: some View {
-        Button { open(item) } label: { label() }
-            .contextMenu {
-                Button { openDetails(item) } label: {
-                    SwiftUI.Label("shared.view_details", icon: "list.bullet.below.rectangle")
-                }
-                Button(role: .destructive) {
-                    MangaProgressManager.shared.remove(item)
-                } label: {
-                    SwiftUI.Label("common.remove", icon: "xmark.circle")
-                }
+        if hasMenuButton {
+            HStack(spacing: 0) {
+                link
+                ContinueMenuButton { menuItems }
             }
+        } else {
+            link
+        }
+    }
+
+    private var link: some View {
+        Button { open(item) } label: { label() }
+            .contextMenu { menuItems }
+    }
+
+    @ViewBuilder private var menuItems: some View {
+        Button { openDetails(item) } label: {
+            SwiftUI.Label("shared.view_details", icon: "list.bullet.below.rectangle")
+        }
+        Button(role: .destructive) {
+            withAnimation { MangaProgressManager.shared.remove(item) }
+        } label: {
+            SwiftUI.Label("common.remove", icon: "xmark.circle")
+        }
     }
 
     /// Makes the manga's module the active one — the manga page and the reader both load through it.

@@ -12,6 +12,9 @@ struct ActivityDetailView: View {
     var onDeleted: (() -> Void)?
 
     @State private var replies: [ActivityReply] = []
+    /// The page of replies to ask for next; nil once they're all here.
+    @State private var nextReplyPage: Int?
+    @State private var repliesFailed = false
     @State private var isLoadingReplies = true
     @State private var replyText = ""
     @State private var isPosting = false
@@ -229,7 +232,10 @@ struct ActivityDetailView: View {
                             Text("profile.no_comments_yet")
                                 .font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.75))
                         } else {
-                            ForEach(replies) { replyRow($0) }
+                            LazyVStack(alignment: .leading, spacing: 18) {
+                                ForEach(replies) { replyRow($0) }
+                                moreReplies
+                            }
                         }
                     }
                     .padding(.top, 8)
@@ -352,7 +358,7 @@ struct ActivityDetailView: View {
                 likeButton
                 HStack(spacing: 5) {
                     IconView("bubble.left")
-                    Text("\(replies.isEmpty ? activity.replyCount : replies.count)")
+                    Text("\(replies.isEmpty || nextReplyPage != nil ? activity.replyCount : replies.count)")
                 }
                 .font(.subheadline).foregroundStyle(.secondary)
             }
@@ -436,15 +442,34 @@ struct ActivityDetailView: View {
                 Text("profile.no_comments_yet").font(.subheadline).foregroundStyle(.tertiary)
                     .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 20)
             } else {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(replies) { reply in
                         replyRow(reply)
                         if reply.id != replies.last?.id {
                             Divider().padding(.leading, 50)
                         }
                     }
+                    moreReplies
                 }
             }
+        }
+    }
+
+    /// Under the replies while there are more: loads the next ones as it comes on screen.
+    @ViewBuilder private var moreReplies: some View {
+        if let page = nextReplyPage {
+            Group {
+                if repliesFailed {
+                    Button("common.retry") { Task { await loadReplies(page: page) } }
+                } else {
+                    ProgressView()
+                        .onAppear { Task { await loadReplies(page: page) } }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            // One of its own per page, so it's asked again when it stays on screen.
+            .id("more-\(page)")
         }
     }
 
@@ -557,8 +582,25 @@ struct ActivityDetailView: View {
 
     private func loadReplies() async {
         isLoadingReplies = true
-        replies = (try? await AniListSocialService.shared.fetchActivityReplies(activityId: activity.id)) ?? []
+        let first = try? await AniListSocialService.shared.fetchActivityReplies(activityId: activity.id)
+        replies = first?.replies ?? []
+        nextReplyPage = first?.hasNextPage == true ? 2 : nil
+        repliesFailed = false
         isLoadingReplies = false
+    }
+
+    private func loadReplies(page: Int) async {
+        repliesFailed = false
+        do {
+            let next = try await AniListSocialService.shared.fetchActivityReplies(activityId: activity.id, page: page)
+            guard nextReplyPage == page else { return }
+            // One just posted is at the end already; it moves to its place when its page comes.
+            let ids = Set(next.replies.map(\.id))
+            replies = replies.filter { !ids.contains($0.id) } + next.replies
+            nextReplyPage = next.hasNextPage ? page + 1 : nil
+        } catch {
+            repliesFailed = true
+        }
     }
 
     private func loadLikePreview() async {

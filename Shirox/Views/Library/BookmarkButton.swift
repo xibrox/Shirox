@@ -102,6 +102,44 @@ struct FloatingDownloadButton: View {
     }
 }
 
+/// Select All and Download over the episodes, while they're being picked for download.
+struct EpisodeSelectionBar<ID: Hashable>: View {
+    /// The episodes shown that aren't downloaded yet.
+    let selectable: [ID]
+    @Binding var selected: Set<ID>
+    let onDownload: () -> Void
+
+    private var allSelected: Bool { !selectable.isEmpty && selectable.allSatisfy(selected.contains) }
+
+    var body: some View {
+        HStack {
+            Button(allSelected ? String(localized: "detail.deselect_all") : String(localized: "detail.select_all")) {
+                if allSelected { selected.subtract(selectable) } else { selected.formUnion(selectable) }
+            }
+            .buttonStyle(.plain)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color.primary.opacity(0.1), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.2), lineWidth: 0.5))
+            .disabled(selectable.isEmpty)
+            Spacer()
+            if !selected.isEmpty {
+                Button(action: onDownload) {
+                    Label("detail.download \(selected.count)", icon: "arrow.down.circle.fill")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(FloatingBatchButton.badgeText)
+                }
+                .buttonStyle(.borderedProminent)
+                .appTint()
+                .controlSize(.small)
+                .clipShape(Capsule())
+            }
+        }
+    }
+}
+
 /// The same thumb-reach button for the downloaded-episodes list, where picking is for deleting.
 struct FloatingDeleteButton: View {
     let count: Int
@@ -150,7 +188,7 @@ struct FloatingBatchButton: View {
         .accessibilityLabel(label)
     }
 
-    private static var badgeText: Color {
+    fileprivate static var badgeText: Color {
         #if os(iOS)
         Color(uiColor: .systemBackground)
         #else
