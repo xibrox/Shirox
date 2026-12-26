@@ -28,6 +28,15 @@
       "versions": [
         {
           "version": "1.0.6",
+          "buildVersion": "128",
+          "date": "2026-12-26",
+          "localizedDescription": "Modules: add one with the + at the top, however long the list is. The list is grouped into Pinned, Shirox, Anime and Manga, with a filter, and a search field once you have more than eight. Swipe a module or hold it to pin it. Pinned modules come first when you choose a source for an episode, and manga modules are no longer listed there.\n\nJellyfin: once you are signed in, your server has its own tab on Home, and its matches show above the results in Search and when you press Watch, whichever module is in use. Connect it in Settings › Providers.\n\nSimkl: on iPhone, shows have the same sideways episode cards as anime, starting at your next episode.\n\nFaster: editing a module's script no longer lags, with long scripts typing is several times faster, and typing a module's link no longer redraws the whole list.\n\nFixes: some videos that other players open, such as MP4 files named .mkv, failed with \"unrecognized file format\" and now play. Titles in Search are no longer cut off at the first letter. The hard line under the top buttons on iPhone is gone. A failed proxy check shows the port as it is.",
+          "downloadURL": "https://github.com/xibrox/Shirox/releases/download/latest/Shirox.ipa",
+          "size": 28056959,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "1.0.6",
           "buildVersion": "127",
           "date": "2026-12-26",
           "localizedDescription": "A new design for iPhone, built on full-size artwork: Home, show and manga pages, Library, Schedule, Downloads, Search, Profile, Notifications, Modules, Jellyfin and Settings. Search and the See All lists use small cards, three to a row. It is on by default; Settings › General › Full-Screen Design brings the old one back. iPad, Mac and Apple TV keep their look.\n\nPlayer on iPhone: larger controls under the video, in the colors of the show's cover. New Player Design in the player settings switches back to the old player.\n\nReader on iPhone: slim bars that leave the page uncovered, a chapter list, and a page line that previews pages while you drag it and jumps when you let go. New Reader Design in Settings › Reader switches back to the old reader.\n\nSchedule: Upcoming opens as a five-week calendar, with a button for the day list, and later days are no longer missing.\n\nIcon packs now come from the Shirox website, linked in Settings › General › Icon Packs. Installed packs move over by themselves, and a pack can keep its own colors.\n\nSafer: the server that plays downloaded episodes answers only this device. Switching profiles no longer loses settings if it is cut short, restoring a backup without a connection keeps your modules, and a module stuck in a loop is stopped after 10 seconds instead of freezing the app.\n\nFixes: Home no longer stays empty until you refresh it, with Simkl too. Reversing the episode order keeps your place on the page. Watching the last episode of a completed show again leaves it completed.",
