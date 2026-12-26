@@ -8,7 +8,7 @@ final class SimklHomeViewModelTests: XCTestCase {
     private struct Offline: Error {}
 
     private func entry(_ simkl: Int, mal: Int? = nil, day: String? = nil, episode: Int? = nil) -> SimklDiscoverItem {
-        SimklDiscoverItem(title: "Title \(simkl)", titleRomaji: nil, ids: .init(simkl: simkl, mal: mal, anilist: nil),
+        SimklDiscoverItem(title: "\(simkl)", titleRomaji: nil, ids: .init(simkl: simkl, mal: mal, anilist: nil),
                           poster: "1/1", fanart: nil, overview: nil, genres: [], rating: nil, runtime: nil,
                           totalEpisodes: nil, rank: nil, airDay: day, episode: episode)
     }
@@ -70,6 +70,39 @@ final class SimklHomeViewModelTests: XCTestCase {
         await vm.load(kind: .movie)
         XCTAssertEqual(vm.layout?.hero.map(\.id), [9])
         XCTAssertNil(vm.error)
+    }
+
+    /// Only a calendar came, with nothing on today: that's nothing to show, not a loaded page.
+    func testFilesWithNothingToShowAreAnError() async {
+        let vm = model(files: [.calendar(.tv): [entry(5, day: "2026-09-20", episode: 3)]])
+        await vm.load(kind: .tv)
+        XCTAssertNil(vm.layout)
+        XCTAssertNotNil(vm.error)
+    }
+
+    /// The lists that failed at first are fetched again without a refresh.
+    func testMissingListsAreTriedAgain() async {
+        var attempts = 0
+        let vm = SimklHomeViewModel(
+            fetch: { list, _ in
+                if list == .trending(.tv, .week) { return [self.entry(3)] }
+                if attempts == 0 { throw Offline() }
+                return [self.entry(1)]
+            },
+            saved: { _ in nil }, anilistIDs: { _ in [:] }, fillIDs: { $0 },
+            tracker: { .anilist }, today: { "2026-09-25" })
+        await vm.loadUntilShown(kind: .tv, pause: { _ in attempts += 1 })
+        XCTAssertEqual(attempts, 1)
+        XCTAssertEqual(vm.layout?.hero.map(\.id), [1])
+    }
+
+    /// One list Simkl never sends doesn't keep Home asking for good.
+    func testAListThatNeverComesIsGivenUpOn() async {
+        var pauses = 0
+        let vm = model(files: [.trending(.tv, .today): [entry(1)]])
+        await vm.loadUntilShown(kind: .tv, pause: { _ in pauses += 1 })
+        XCTAssertEqual(pauses, 4)
+        XCTAssertNotNil(vm.layout)
     }
 
     func testCalendarAnimeGetTheirAniListIdFromTheMap() async {

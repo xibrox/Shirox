@@ -59,8 +59,12 @@ final class HomeViewModel: ObservableObject {
         }
     }
 
+    static func sleep(seconds: UInt64) async {
+        try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+    }
+
     /// Runs `attempt` until it says it's done, waiting longer each time, up to half a minute.
-    static func keepTrying(pause: @MainActor (UInt64) async -> Void = { try? await Task.sleep(nanoseconds: $0 * 1_000_000_000) },
+    static func keepTrying(pause: @MainActor (UInt64) async -> Void = sleep,
                            _ attempt: @MainActor () async -> Bool) async {
         var wait: UInt64 = 2
         while !Task.isCancelled {

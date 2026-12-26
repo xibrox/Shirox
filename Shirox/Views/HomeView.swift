@@ -131,10 +131,7 @@ struct HomeView: View {
 
     private func loadCurrent() async {
         if discovery.usesSimkl {
-            await HomeViewModel.keepTrying {
-                await simkl.load(kind: discovery.simklKind)
-                return simkl.layout != nil
-            }
+            await simkl.loadUntilShown(kind: discovery.simklKind)
         } else {
             await vm.loadUntilShown()
         }

@@ -10,6 +10,8 @@ final class SimklHomeViewModel: ObservableObject {
     @Published private(set) var layout: SimklHomeLayout?
     @Published private(set) var isLoading = false
     @Published private(set) var error: String?
+    /// Some of Simkl's free lists for this kind neither downloaded nor had a saved copy.
+    private(set) var isMissingLists = false
 
     typealias Fetch = @MainActor (SimklFeedList, Bool) async throws -> [SimklDiscoverItem]
     typealias Saved = @MainActor (SimklFeedList) -> [SimklDiscoverItem]?
@@ -74,11 +76,23 @@ final class SimklHomeViewModel: ObservableObject {
             }
         }
         guard wanted == kind, !Task.isCancelled else { return }
-        if files.isEmpty {
-            error = failure?.localizedDescription ?? String(localized: "home.simkl_sent_nothing_to_show")
-        } else {
-            error = nil
-            await show(files, kind: kind)
+        isMissingLists = lists.contains { files[$0] == nil && !$0.needsToken }
+        await show(files, kind: kind)
+        guard wanted == kind else { return }
+        error = layout == nil
+            ? failure?.localizedDescription ?? String(localized: "home.simkl_sent_nothing_to_show")
+            : nil
+    }
+
+    /// Loads until there's something to show, then a few times more for lists that didn't come:
+    /// opened on a poor connection, Home got one or two of them and stayed that way until a refresh.
+    func loadUntilShown(kind: MediaKind,
+                        pause: @MainActor (UInt64) async -> Void = HomeViewModel.sleep) async {
+        var tries = 0
+        await HomeViewModel.keepTrying(pause: pause) {
+            await self.load(kind: kind)
+            tries += 1
+            return self.layout != nil && (!self.isMissingLists || tries >= 5)
         }
     }
 
@@ -99,8 +113,12 @@ final class SimklHomeViewModel: ObservableObject {
         let map = await SimklDiscoverMedia.anilistMap(for: files.values.flatMap { $0 }, kind: kind,
                                                       tracker: tracker, lookUp: anilistIDs)
         guard wanted == kind else { return }
-        layout = SimklHomeRows.layout(kind: kind, files: files, today: today(), tracker: tracker,
-                                      anilistForMAL: map, rowLength: DataSaver.rowLength(20))
+        let new = SimklHomeRows.layout(kind: kind, files: files, today: today(), tracker: tracker,
+                                       anilistForMAL: map, rowLength: DataSaver.rowLength(20))
+        // The files that came can hold nothing to show, like a calendar with nothing on today. Taken
+        // for a page, that left Home blank and counted as loaded.
+        guard !new.hero.isEmpty || !new.rows.isEmpty else { return }
+        layout = new
         layoutKind = kind
     }
 }
