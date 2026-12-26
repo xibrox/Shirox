@@ -29,15 +29,19 @@ struct ArtworkTint: Equatable {
             return true
         }
         guard drawn else { return nil }
-        let colours = stride(from: 0, to: pixels.count, by: 4).map {
-            SIMD3(Double(pixels[$0]), Double(pixels[$0 + 1]), Double(pixels[$0 + 2])) / 255
+        // Typed step by step: Xcode 26 gives up on these as single expressions.
+        let colours: [SIMD3<Double>] = stride(from: 0, to: pixels.count, by: 4).map { (index: Int) -> SIMD3<Double> in
+            let red = Double(pixels[index]), green = Double(pixels[index + 1]), blue = Double(pixels[index + 2])
+            return SIMD3<Double>(red, green, blue) / 255.0
         }
         let lower = colours.suffix(width * height / 3)
-        let base = Self.hsb(lower.reduce(SIMD3<Double>.zero, +) / Double(lower.count))
+        let sum: SIMD3<Double> = lower.reduce(SIMD3<Double>.zero, +)
+        let base: SIMD3<Double> = Self.hsb(sum / Double(lower.count))
         shadeHSB = [base.x, min(base.y * 1.2, 0.75), 0.2]
-        let strongest = colours.map(Self.hsb).max { $0.y * $0.z < $1.y * $1.z } ?? base
+        let strength = { (hsb: SIMD3<Double>) -> Double in hsb.y * hsb.z }
+        let strongest: SIMD3<Double> = colours.map(Self.hsb).max { strength($0) < strength($1) } ?? base
         // Pale enough that the dark symbol on it stays readable whatever the hue.
-        accentHSB = strongest.y * strongest.z < 0.12 ? [0, 0, 1] : [strongest.x, min(strongest.y, 0.5), 1]
+        accentHSB = strength(strongest) < 0.12 ? [0, 0, 1] : [strongest.x, min(strongest.y, 0.5), 1]
     }
 
     private static func hsb(_ rgb: SIMD3<Double>) -> SIMD3<Double> {
