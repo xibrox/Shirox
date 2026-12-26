@@ -6,6 +6,8 @@ import SwiftUI
 struct FullScreenHome: View {
     /// One tab.
     struct Section: Identifiable {
+        static let jellyfinID = "jellyfin"
+
         let id: String
         let title: String
         let pages: [Page]
@@ -17,12 +19,14 @@ struct FullScreenHome: View {
         case media(Media)
         case watching(ContinueWatchingItem)
         case reading(MangaReadingItem)
+        case jellyfin(JellyfinItem)
 
         var id: String {
             switch self {
             case .media(let media): return media.uniqueId
             case .watching(let item): return item.id.uuidString
             case .reading(let item): return item.id
+            case .jellyfin(let item): return "jellyfin-\(item.id)"
             }
         }
     }
@@ -33,7 +37,8 @@ struct FullScreenHome: View {
     @Binding var readingDetail: MangaReadingItem?
     let onRefresh: @Sendable () async -> Void
 
-    /// The tab picked. nil until one is: the source's first list then, after Continue Watching.
+    /// The tab picked. nil until one is: the source's first list then, after Continue Watching and
+    /// Jellyfin.
     @State private var pickedID: String?
     @State private var pageIndex = 0
     /// The manga whose chapters are being fetched.
@@ -42,7 +47,7 @@ struct FullScreenHome: View {
     private static let space = "fullScreenHome"
 
     private var current: Section? {
-        sections.first { $0.id == pickedID } ?? sections.first { $0.seeAll != nil } ?? sections.first
+        sections.first { $0.id == pickedID } ?? sections.first { $0.seeAll != nil && $0.id != Section.jellyfinID } ?? sections.first
     }
 
     var body: some View {
@@ -120,6 +125,9 @@ struct FullScreenHome: View {
         case .reading(let item):
             ContinueReadingLink(item: item, readerContext: $readerContext, detailItem: $readingDetail,
                                 loadingHref: $loadingReading, label: label)
+                .buttonStyle(FullScreenPageStyle())
+        case .jellyfin(let item):
+            JellyfinItemLink(item: item, label: label)
                 .buttonStyle(FullScreenPageStyle())
         }
     }
@@ -278,6 +286,7 @@ private struct FullScreenHomePage: View {
         case .media(let media): return media.title.displayTitle
         case .watching(let item): return item.mediaTitle
         case .reading(let item): return item.mangaTitle
+        case .jellyfin(let item): return item.seriesName ?? item.name
         }
     }
 
@@ -286,6 +295,9 @@ private struct FullScreenHomePage: View {
         case .media(let media): return media.plainDescription ?? (media.genres ?? []).prefix(3).joined(separator: ", ")
         case .watching(let item): return String(localized: "common.episode \(item.episodeNumber)")
         case .reading(let item): return item.chapterName
+        case .jellyfin(let item):
+            return item.type == "Episode" ? item.indexNumber.map { String(localized: "common.episode \($0)") } ?? item.name
+                : item.overview ?? ""
         }
     }
 
@@ -297,6 +309,8 @@ private struct FullScreenHomePage: View {
             return min(item.watchedSeconds / item.totalSeconds, 1)
         case .reading(let item):
             return MangaProgressManager.progressFraction(pageIndex: item.pageIndex, totalPages: item.totalPages)
+        case .jellyfin(let item):
+            return item.userData?.playedPercentage.flatMap { $0 > 1 ? min($0 / 100, 1) : nil }
         }
     }
 
@@ -309,6 +323,7 @@ private struct FullScreenHomePage: View {
             return media.simklTitleKind == nil ? cover : media.bannerImage ?? cover
         case .watching(let item): return item.imageUrl
         case .reading(let item): return item.coverImage
+        case .jellyfin(let item): return JellyfinService.shared.posterURL(for: item)?.absoluteString ?? ""
         }
     }
 
@@ -316,7 +331,7 @@ private struct FullScreenHomePage: View {
         switch page {
         case .media(let media): return media.usesTVDBArtwork ? (media.id, media.provider) : nil
         case .watching(let item): return item.aniListID.map { ($0, .anilist) } ?? item.malID.map { ($0, .mal) }
-        case .reading: return nil
+        case .reading, .jellyfin: return nil
         }
     }
 }

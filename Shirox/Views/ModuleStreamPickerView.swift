@@ -29,23 +29,36 @@ struct ModuleStreamPickerView: View {
     var seasonNumbering: ModuleSeasonNumbering?
     /// The show, for Seanime streaming providers' searches — from the anime page's AniList entry.
     var seanimeMedia: SeanimeSearchMedia?
+    /// Off when the streams are for downloading: Jellyfin's play.
+    var offersJellyfin = true
     let onDismiss: () -> Void
     let onStreamsLoaded: ([StreamResult], StreamResult?, String?, Int?, String?) -> Void  // allStreams, selectedStream, showHref, availableCount, episodeHref
 
     @EnvironmentObject private var moduleManager: ModuleManager
     @AppStorage("useDefaultExtension") private var useDefaultExtension = false
     @StateObject private var vmStore = ModuleStreamVMStore()
+    @StateObject private var jellyfin = JellyfinMatches()
 
     private var visibleModules: [ModuleDefinition] {
-        if useDefaultExtension, let active = moduleManager.activeModule {
+        if useDefaultExtension, let active = moduleManager.activeModule, active.kind == .anime {
             return [active]
         }
-        return moduleManager.modules
+        return moduleManager.episodeSources
     }
 
     var body: some View {
         NavigationStack {
             ModulePickerRows {
+                if !jellyfin.items.isEmpty {
+                    JellyfinMatchesShelf(items: jellyfin.items)
+                        .listRowInsets(EdgeInsets())
+                        .modulePickerRow()
+                }
+                if visibleModules.isEmpty {
+                    Text("modules.no_anime_modules")
+                        .foregroundStyle(.secondary)
+                        .modulePickerRow()
+                }
                 ForEach(visibleModules) { module in
                     ModuleStreamRow(
                         module: module,
@@ -75,6 +88,7 @@ struct ModuleStreamPickerView: View {
             }
             .appTint()
         }
+        .task { if offersJellyfin { await jellyfin.search(animeTitle) } }
         #if os(iOS)
         .adaptivePresentationDetents([.medium, .large])
 

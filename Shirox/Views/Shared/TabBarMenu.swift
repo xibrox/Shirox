@@ -125,7 +125,7 @@ struct TabBarMenu: View {
     @ViewBuilder
     private var moduleList: some View {
         let rows = VStack(spacing: 0) {
-            ForEach(moduleManager.modules) { module in
+            ForEach(ModuleGrouping.groups(moduleManager.modules, pinned: moduleManager.pinned).flatMap(\.modules)) { module in
                 moduleRow(module).id(module.id)
             }
         }

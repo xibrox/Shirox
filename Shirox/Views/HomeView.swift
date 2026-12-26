@@ -32,6 +32,8 @@ struct HomeView: View {
     @AppStorage(PullToRefreshStyle.key) private var refreshStyle = PullToRefreshStyle.defaultStyle
     @ObservedObject private var discovery = DiscoverySource.shared
     @StateObject private var simkl = SimklHomeViewModel()
+    @StateObject private var jellyfin = JellyfinHomeFeed()
+    @ObservedObject private var jellyfinAuth = JellyfinAuthManager.shared
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage(DetailLayoutSetting.cinematicHomeKey) private var cinematicHome = true
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
@@ -65,6 +67,7 @@ struct HomeView: View {
         isRefreshing = true
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await reloadCurrent() }
+            group.addTask { await jellyfin.load() }
             group.addTask {
                 await ContinueWatchingManager.shared.syncWithAniList()
                 await ContinueWatchingManager.shared.syncWithMAL()
@@ -184,6 +187,13 @@ struct HomeView: View {
             sections.append(.init(id: "reading", title: String(localized: "shared.reading"),
                                   pages: mangaProgress.items.map { .reading($0) }))
         }
+        if !jellyfin.isEmpty {
+            // A show just added may be the one being watched.
+            let watched = Set(jellyfin.watching.compactMap(\.seriesId))
+            sections.append(.init(id: FullScreenHome.Section.jellyfinID, title: "Jellyfin",
+                                  pages: (jellyfin.watching + jellyfin.added.filter { !watched.contains($0.id) }).map { .jellyfin($0) },
+                                  seeAll: AnyView(JellyfinPage())))
+        }
         return sections + lists.map { list in
             .init(id: list.id, title: list.title, pages: list.items.map { .media($0) }, seeAll: list.seeAll)
         }
@@ -202,6 +212,7 @@ struct HomeView: View {
                                        detailItem: $readingDetail)
             }
             #endif
+            if !jellyfin.isEmpty { JellyfinHomeRow(feed: jellyfin) }
             // Like the hero: the leaving and arriving rows overlap while they turn.
             ZStack(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 24) {
@@ -357,6 +368,7 @@ struct HomeView: View {
         .observeSafeAreaLeading($leadingInset)
         #endif
         .task(id: homeSourceID) { await loadCurrent() }
+        .task(id: jellyfinAuth.isAuthenticated) { await jellyfin.load() }
         #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: .reloadPage)) { _ in
             Task { await performRefresh() }
@@ -1387,6 +1399,23 @@ private struct FeaturedCard: View {
 
 // MARK: - Anime Section
 
+/// The button at the end of a row's heading.
+struct SeeAllLabel: View {
+    var body: some View {
+        HStack(spacing: 3) {
+            Text("home.see_all")
+                .font(.subheadline.weight(.semibold))
+            IconView("chevron.right")
+                .font(.caption.weight(.semibold))
+        }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
+    }
+}
+
 private struct AnimeSection<SeeAll: View>: View {
     let title: String
     let items: [Media]
@@ -1409,20 +1438,7 @@ private struct AnimeSection<SeeAll: View>: View {
                 NavigationLink {
                     seeAll()
                 } label: {
-                    HStack(spacing: 3) {
-                        Text("home.see_all")
-                            .font(.subheadline.weight(.semibold))
-                        IconView("chevron.right")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(Color.primary.opacity(0.15), lineWidth: 1)
-                    )
+                    SeeAllLabel()
                 }
                 .pressable()
             }

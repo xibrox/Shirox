@@ -30,6 +30,9 @@ final class ModuleManager: ObservableObject {
     /// A repo link just added: the sheet listing its providers shows while this is set.
     @Published var pendingRepo: ExtensionRepo?
     private let checkResultsKey = "moduleCheckResults"
+    /// The ids of the modules kept at the top of every list.
+    @Published private(set) var pinned: Set<String> = []
+    private let pinnedKey = "pinnedModuleIds"
 
     /// Megabytes of scripts, kept out of UserDefaults (see `StoredFile`).
     private let storage = StoredFile(name: "modules.json", legacyKey: "savedModules")
@@ -41,7 +44,22 @@ final class ModuleManager: ObservableObject {
            let saved = try? JSONDecoder().decode([String: ModuleCheckResult].self, from: data) {
             checkResults = saved
         }
+        pinned = Set(UserDefaults.standard.stringArray(forKey: pinnedKey) ?? [])
     }
+
+    // MARK: - Pins
+
+    func setPinned(_ ids: Set<String>) {
+        pinned = ids
+        UserDefaults.standard.set(ids.sorted(), forKey: pinnedKey)
+    }
+
+    func togglePin(_ module: ModuleDefinition) {
+        setPinned(pinned.symmetricDifference([module.id]))
+    }
+
+    /// The modules an episode can be searched in, the pinned ones first.
+    var episodeSources: [ModuleDefinition] { ModuleGrouping.episodeSources(modules, pinned: pinned) }
 
     // MARK: - Check
 
@@ -288,6 +306,7 @@ final class ModuleManager: ObservableObject {
         modules.removeAll { $0.id == module.id }
         checkResults.removeValue(forKey: module.id)
         persistCheckResults()
+        if pinned.contains(module.id) { togglePin(module) }
         if activeModule?.id == module.id {
             activeModule = nil
         }
@@ -328,8 +347,9 @@ final class ModuleManager: ObservableObject {
 
     // MARK: - Reorder Modules
 
-    func moveModules(from source: IndexSet, to destination: Int) {
-        modules.move(fromOffsets: source, toOffset: destination)
+    /// A drag inside one of the Modules page's groups.
+    func moveModules(in group: [ModuleDefinition], from source: IndexSet, to destination: Int) {
+        modules = ModuleGrouping.moving(modules, in: group, from: source, to: destination)
         saveToStorage()
     }
 
@@ -480,6 +500,7 @@ final class ModuleManager: ObservableObject {
            let saved = try? JSONDecoder().decode([String: ModuleCheckResult].self, from: data) {
             checkResults = saved
         }
+        pinned = Set(UserDefaults.standard.stringArray(forKey: pinnedKey) ?? [])
         Task { await restoreActiveModule() }
     }
 

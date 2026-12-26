@@ -638,6 +638,7 @@ struct AccountsSettingsView: View {
     @ObservedObject private var aniListAuth = AniListAuthManager.shared
     @ObservedObject private var malAuth = MALAuthManager.shared
     @ObservedObject private var simklAuth = SimklAuthManager.shared
+    @ObservedObject private var jellyfinAuth = JellyfinAuthManager.shared
     @StateObject private var librarySync = LibrarySyncService.shared
     @State private var pendingSyncRun: SyncRun?
     @State private var previewRun: SyncRun?
@@ -711,6 +712,26 @@ struct AccountsSettingsView: View {
                 }
             } footer: {
                 Text("settings.tracks_your_anime_shows_and")
+            }
+
+            Section {
+                NavigationLink {
+                    JellyfinPage()
+                } label: {
+                    HStack(spacing: 12) {
+                        IconView("server.rack")
+                            .frame(width: 28, height: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: "Jellyfin").font(.headline)
+                            Text(jellyfinAuth.isAuthenticated ? jellyfinAuth.serverName ?? String(localized: "settings.signed_in")
+                                 : String(localized: "settings.not_signed_in"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } footer: {
+                Text("settings.jellyfin_note")
             }
 
             #if !os(tvOS)

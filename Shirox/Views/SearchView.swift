@@ -40,6 +40,8 @@ struct SearchView: View {
         false
         #endif
     }
+    /// What the Jellyfin server has of the title searched for, whichever source is in use.
+    @StateObject private var jellyfin = JellyfinMatches()
     private var isJellyfinModule: Bool { moduleManager.activeModule?.isJellyfin == true }
 
     private var platformBackground: Color {
@@ -79,6 +81,9 @@ struct SearchView: View {
             withModuleButton(
                 mainContent
                     .fullScreenGrid(imageURL: resultImageURL)
+                    .task(id: vm.hasSearched && moduleManager.activeModule?.isManga != true ? vm.query : "") {
+                        await jellyfin.search(vm.hasSearched && moduleManager.activeModule?.isManga != true ? vm.query : "")
+                    }
                     .background(SearchActivationObserver { vm.clearResults() })
                     .navigationTitle("common.search")
             )
@@ -220,15 +225,26 @@ struct SearchView: View {
                 )
             }
         } else if vm.isLoading {
-            loadingView
+            // The server's matches don't wait for a slow source, nor go when one fails.
+            VStack(spacing: 0) {
+                jellyfinShelf
+                loadingView
+            }
         } else if let err = vm.errorMessage {
-            emptyStateView(
-                icon: "exclamationmark.triangle",
-                title: String(localized: "search.something_went_wrong"),
-                subtitle: err
-            )
+            VStack(spacing: 0) {
+                jellyfinShelf
+                emptyStateView(
+                    icon: "exclamationmark.triangle",
+                    title: String(localized: "search.something_went_wrong"),
+                    subtitle: err
+                )
+            }
         } else if !vm.hasResults && !vm.query.isEmpty {
-            ContentUnavailableView.search(text: vm.query)
+            VStack(spacing: 0) {
+                jellyfinShelf
+                ContentUnavailableView.search(text: vm.query)
+                    .frame(maxHeight: .infinity)
+            }
         } else if !vm.simklSections.isEmpty {
             simklResultsView
         } else {
@@ -375,8 +391,13 @@ struct SearchView: View {
     }
 
     // MARK: - Results Grid
+    @ViewBuilder private var jellyfinShelf: some View {
+        if !jellyfin.items.isEmpty { JellyfinMatchesShelf(items: jellyfin.items) }
+    }
+
     private var resultsView: some View {
         ScrollView {
+            jellyfinShelf
             CardGrid(columns: columns) {
                 if !vm.aniListResults.isEmpty {
                     ForEach(vm.aniListResults) { media in
@@ -411,6 +432,7 @@ struct SearchView: View {
     private var simklResultsView: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
+                jellyfinShelf
                 if !vm.simklFailedKinds.isEmpty {
                     Text("search.couldnt_search_on_simkl \(ListFormatter.localizedString(byJoining: vm.simklFailedKinds.map(\.simklKindTitle)))")
                         .font(.footnote)

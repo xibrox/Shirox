@@ -78,6 +78,7 @@ struct CardLink<Destination: View, Card: View>: View {
     @ViewBuilder let card: () -> Card
     // One each: the same show can be in several rows of a page.
     @Namespace private var zoom
+    @Environment(\.usesFullScreenGrid) private var isCompact
 
     var body: some View {
         NavigationLink {
@@ -86,7 +87,9 @@ struct CardLink<Destination: View, Card: View>: View {
             card()
         }
         .buttonStyle(PressStyle())
-        .zoomSource("card", in: zoom, cornerRadius: 12)
+        // The rounding cuts the whole card: a compact one's title sits in its bottom corner and lost
+        // part of its first letter. Its poster is rounded already.
+        .zoomSource("card", in: zoom, cornerRadius: isCompact ? 0 : 12)
     }
 }
 

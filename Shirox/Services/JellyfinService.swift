@@ -39,14 +39,16 @@ final class JellyfinService {
     }
 
     func items(parentId: String?, searchTerm: String?,
-               includeTypes: [String] = ["Series", "Movie"]) async throws -> [JellyfinItem] {
+               includeTypes: [String] = ["Series", "Movie"],
+               newestFirst: Bool = false, limit: Int = 100) async throws -> [JellyfinItem] {
         var q = [
             URLQueryItem(name: "userId", value: try userId()),
             URLQueryItem(name: "Recursive", value: "true"),
-            URLQueryItem(name: "SortBy", value: "SortName"),
+            URLQueryItem(name: "SortBy", value: newestFirst ? "DateCreated" : "SortName"),
+            URLQueryItem(name: "SortOrder", value: newestFirst ? "Descending" : "Ascending"),
             URLQueryItem(name: "Fields", value: Self.itemFields),
             URLQueryItem(name: "IncludeItemTypes", value: includeTypes.joined(separator: ",")),
-            URLQueryItem(name: "Limit", value: "100")
+            URLQueryItem(name: "Limit", value: String(limit))
         ]
         if let parentId { q.append(URLQueryItem(name: "ParentId", value: parentId)) }
         if let searchTerm, !searchTerm.isEmpty { q.append(URLQueryItem(name: "SearchTerm", value: searchTerm)) }
@@ -92,6 +94,25 @@ final class JellyfinService {
                       as: JellyfinItemsResponse.self).items
     }
 
+    /// What's in progress, then the next episodes not already in it: Jellyfin lists an episode
+    /// stopped halfway in both.
+    func continueItems() async throws -> [JellyfinItem] {
+        async let next = nextUp()
+        var items: [JellyfinItem] = []
+        do {
+            items = try await resumeItems()
+        } catch {
+            Logger.shared.log("[Jellyfin] resumeItems failed: \(error)", type: "Error")
+        }
+        items += try await next
+        var seen = Set<String>()
+        return items.filter { seen.insert($0.id).inserted }
+    }
+
+    func recentlyAdded() async throws -> [JellyfinItem] {
+        try await items(parentId: nil, searchTerm: nil, newestFirst: true, limit: 20)
+    }
+
     // MARK: - Stream resolution
 
     func resolveStream(itemId: String) async throws -> URL {
@@ -129,6 +150,14 @@ final class JellyfinService {
         }
         return JellyfinURLBuilder.imageURL(base: base, itemId: item.id,
                                            tag: item.primaryImageTag, maxHeight: maxHeight)
+    }
+
+    /// The poster to fill a screen with: an episode's own image is a wide still, so its show's.
+    func posterURL(for item: JellyfinItem) -> URL? {
+        guard item.type == "Episode", let seriesId = item.seriesId, let base = auth.serverURL else {
+            return imageURL(for: item, maxHeight: 1_400)
+        }
+        return JellyfinURLBuilder.imageURL(base: base, itemId: seriesId, tag: nil, maxHeight: 1_400)
     }
 
     // MARK: - Progress sync (fire-and-forget)

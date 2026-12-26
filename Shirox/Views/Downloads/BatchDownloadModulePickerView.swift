@@ -25,7 +25,7 @@ struct BatchDownloadModulePickerView: View {
     var body: some View {
         NavigationStack {
             ModulePickerRows {
-                ForEach(moduleManager.modules) { module in
+                ForEach(moduleManager.episodeSources) { module in
                     BatchDownloadModuleRow(
                         module: module,
                         mediaId: mediaId,

@@ -78,6 +78,7 @@ struct SimklTitlePage: View {
                 animeTitle: request.searchTitle,
                 episodeNumber: request.play.number,
                 seasonNumbering: request.play.seasonNumbering,
+                offersJellyfin: !request.download,
                 onDismiss: { picker = nil },
                 onStreamsLoaded: { streams, selected, showHref, count, episodeHref in
                     streamsLoaded(streams, selected: selected, request: request.play,
@@ -414,19 +415,25 @@ struct SimklTitlePage: View {
         let specials = episodes.filter(\.isSpecial)
         if !seasons.isEmpty || !specials.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(seasons, id: \.self) { number in
-                            seasonPill(String(localized: "common.season \(number)"), selected: !showsSpecials && season == number) {
-                                showsSpecials = false
-                                season = number
+                HStack(spacing: 0) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(seasons, id: \.self) { number in
+                                seasonPill(String(localized: "common.season \(number)"), selected: !showsSpecials && season == number) {
+                                    showsSpecials = false
+                                    season = number
+                                }
+                            }
+                            if !specials.isEmpty {
+                                seasonPill(String(localized: "library.specials"), selected: showsSpecials) { showsSpecials = true }
                             }
                         }
-                        if !specials.isEmpty {
-                            seasonPill(String(localized: "library.specials"), selected: showsSpecials) { showsSpecials = true }
-                        }
+                        .padding(.horizontal, 16)
                     }
-                    .padding(.horizontal, 16)
+                    // The pill picked names the season there already.
+                    if usesFullScreen, !showsSpecials, let season {
+                        seasonMenu(season).padding(.horizontal, 16)
+                    }
                 }
                 if showsSpecials {
                     Text("library.simkl_gives_specials_no_season")
@@ -438,32 +445,61 @@ struct SimklTitlePage: View {
                             .padding(.horizontal, 16)
                     }
                 } else if let season {
-                    seasonHeader(season)
-                        .padding(.horizontal, 16)
-                    VStack(spacing: 10) {
-                        ForEach(episodes.filter { $0.ref?.season == season }) { episode in
-                            if let ref = episode.ref {
-                                ThumbnailEpisodeRow(
-                                    number: ref.episode,
-                                    thumbnail: episode.imageURL,
-                                    title: episode.title,
-                                    airdate: episode.date.map { String($0.prefix(10)) },
-                                    episodeDescription: episode.overview,
-                                    progress: progress(for: ref),
-                                    onTap: { play(ref) },
-                                    onMarkWatched: { Task { await mark(ref, watched: true) } },
-                                    onMarkUnwatched: { Task { await mark(ref, watched: false) } },
-                                    onResetProgress: resetProgress(for: ref),
-                                    onDownload: downloadAction(for: ref),
-                                    downloadState: downloadState(for: ref))
-                                .opacity(episode.aired ? 1 : 0.5)
-                            }
+                    if !usesFullScreen {
+                        HStack {
+                            Text("common.season \(season)").font(.title3.weight(.bold))
+                            Spacer()
+                            seasonMenu(season)
                         }
+                        .padding(.horizontal, 16)
                     }
-                    .padding(.horizontal, 16)
+                    let shown = episodes.filter { $0.ref?.season == season }
+                    if usesFullScreen {
+                        #if os(iOS)
+                        CinematicShelf(items: shown, initialIndex: shown.firstIndex { $0.ref == upNext }) { episode in
+                            episodeItem(episode, style: .card)
+                                .frame(width: FullScreenMetrics.episodeCardWidth)
+                        }
+                        // Another season starts the row over.
+                        .id(season)
+                        // From edge to edge, past the margin the page gives its lists.
+                        .padding(.horizontal, 16 - FullScreenMetrics.margin)
+                        #endif
+                    } else {
+                        VStack(spacing: 10) {
+                            ForEach(shown) { episodeItem($0, style: .row) }
+                        }
+                        .padding(.horizontal, 16)
+                    }
                 }
             }
-            .padding(.top, 12)
+            .padding(.top, usesFullScreen ? 0 : 12)
+        }
+    }
+
+    /// The episode the Watch button plays, which the row of cards opens on.
+    private var upNext: SimklEpisodeRef? {
+        SimklWatchTarget.episode(resume: resumeEpisode, watched: watched, episodes: episodes)
+    }
+
+    @ViewBuilder
+    private func episodeItem(_ episode: SimklEpisode, style: ThumbnailEpisodeRow.Style) -> some View {
+        if let ref = episode.ref {
+            ThumbnailEpisodeRow(
+                number: ref.episode,
+                thumbnail: episode.imageURL,
+                title: episode.title,
+                airdate: episode.date.map { String($0.prefix(10)) },
+                episodeDescription: episode.overview,
+                progress: progress(for: ref),
+                onTap: { play(ref) },
+                onMarkWatched: { Task { await mark(ref, watched: true) } },
+                onMarkUnwatched: { Task { await mark(ref, watched: false) } },
+                onResetProgress: resetProgress(for: ref),
+                onDownload: downloadAction(for: ref),
+                downloadState: downloadState(for: ref),
+                style: style)
+            .opacity(episode.aired ? 1 : 0.5)
         }
     }
 
@@ -478,18 +514,15 @@ struct SimklTitlePage: View {
         .buttonStyle(.plain)
     }
 
-    private func seasonHeader(_ number: Int) -> some View {
-        HStack {
-            Text("common.season \(number)").font(.title3.weight(.bold))
-            Spacer()
-            Menu {
-                Button("library.mark_season_watched") { Task { await changeSeason(number, marking: true) } }
-                Button("library.un_mark_season", role: .destructive) { Task { await changeSeason(number, marking: false) } }
-            } label: {
-                IconView("ellipsis.circle").font(.title3)
-            }
-            .disabled(busy)
+    private func seasonMenu(_ number: Int) -> some View {
+        Menu {
+            Button("library.mark_season_watched") { Task { await changeSeason(number, marking: true) } }
+            Button("library.un_mark_season", role: .destructive) { Task { await changeSeason(number, marking: false) } }
+        } label: {
+            IconView("ellipsis.circle").font(.title3)
         }
+        .disabled(busy)
+        .accessibilityLabel(Text("common.season \(number)"))
     }
 
     /// Watched on Simkl shows as complete; otherwise how far Continue Watching got.

@@ -5,8 +5,7 @@ struct JellyfinLibraryView: View {
 
     @State private var query = ""
     @State private var items: [JellyfinItem] = []
-    @State private var resume: [JellyfinItem] = []
-    @State private var nextUp: [JellyfinItem] = []
+    @State private var watching: [JellyfinItem] = []
     @State private var isLoading = false
     @State private var error: String?
     @State private var searchTask: Task<Void, Never>?
@@ -20,7 +19,7 @@ struct JellyfinLibraryView: View {
                 header
                     .padding(.horizontal, 16)
 
-                if !combinedContinue.isEmpty && query.isEmpty {
+                if !watching.isEmpty && query.isEmpty {
                     continueRow
                 }
 
@@ -32,7 +31,7 @@ struct JellyfinLibraryView: View {
                         .frame(maxWidth: .infinity).padding(.top, 40)
                         .padding(.horizontal, 16)
                 } else {
-                    if query.isEmpty && !combinedContinue.isEmpty {
+                    if query.isEmpty && !watching.isEmpty {
                         Text("common.library")
                             .font(headingFont)
                             .padding(.top, 12)
@@ -53,7 +52,7 @@ struct JellyfinLibraryView: View {
     private var headingFont: Font { isFullScreen ? .system(size: 22, weight: .heavy) : .headline }
 
     private var groundImageURL: String? {
-        (combinedContinue.first ?? items.first).flatMap { JellyfinService.shared.imageURL(for: $0)?.absoluteString }
+        (watching.first ?? items.first).flatMap { JellyfinService.shared.imageURL(for: $0)?.absoluteString }
     }
 
     private var header: some View {
@@ -67,23 +66,13 @@ struct JellyfinLibraryView: View {
         }
     }
 
-    /// Resume (in-progress) items first, then Next Up episodes not already resuming — deduped by id
-    /// so a mid-watched episode (which Jellyfin lists in both) appears once, on the left.
-    private var combinedContinue: [JellyfinItem] {
-        var seen = Set<String>()
-        var result: [JellyfinItem] = []
-        for item in resume where seen.insert(item.id).inserted { result.append(item) }
-        for item in nextUp where seen.insert(item.id).inserted { result.append(item) }
-        return result
-    }
-
     private var continueRow: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("shared.continue_watching").font(headingFont)
                 .padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
-                    ForEach(combinedContinue) { item in
+                    ForEach(watching) { item in
                         Button { Task { await JellyfinPlaybackCoordinator.shared.play(item: item) } } label: {
                             JellyfinContinueCard(item: item)
                                 .frame(width: isFullScreen ? 232 : 200)
@@ -99,17 +88,8 @@ struct JellyfinLibraryView: View {
     private var grid: some View {
         CardGrid(columns: columns) {
             ForEach(items) { item in
-                if item.type == "Series" {
-                    NavigationLink { JellyfinSeriesView(series: item) } label: {
-                        JellyfinPosterCard(item: item)
-                    }
+                JellyfinItemLink(item: item) { JellyfinPosterCard(item: item) }
                     .buttonStyle(.plain)
-                } else {
-                    Button { Task { await JellyfinPlaybackCoordinator.shared.play(item: item) } } label: {
-                        JellyfinPosterCard(item: item)
-                    }
-                    .buttonStyle(.plain)
-                }
             }
         }
     }
@@ -117,16 +97,9 @@ struct JellyfinLibraryView: View {
     private func loadInitial() async {
         isLoading = true; error = nil
         do {
-            async let n = JellyfinService.shared.nextUp()
-            async let i = JellyfinService.shared.items(parentId: nil, searchTerm: nil)
-            do {
-                resume = try await JellyfinService.shared.resumeItems()
-            } catch {
-                Logger.shared.log("[Jellyfin] resumeItems failed: \(error)", type: "Error")
-                resume = []
-            }
-            nextUp = (try? await n) ?? []
-            items = try await i
+            async let all = JellyfinService.shared.items(parentId: nil, searchTerm: nil)
+            watching = (try? await JellyfinService.shared.continueItems()) ?? []
+            items = try await all
         } catch {
             self.error = String(localized: "library.couldnt_load_your_library")
         }

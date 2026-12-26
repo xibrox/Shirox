@@ -37,7 +37,8 @@ final class JellyfinPlaybackCoordinator {
                 imageUrl: imageUrl,
                 aniListID: nil,
                 malID: nil,
-                moduleId: ModuleManager.shared.activeModule?.id,
+                // Not whichever module is in use now: this didn't come from it.
+                moduleId: ModuleManager.shared.activeModule.flatMap { $0.isJellyfin ? $0.id : nil },
                 totalEpisodes: nil,
                 availableEpisodes: nil,
                 isAiring: nil,

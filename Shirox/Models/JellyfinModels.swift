@@ -16,12 +16,13 @@ struct JellyfinItem: Decodable, Identifiable, Equatable {
     let runTimeTicks: Int64?
     let imageTags: [String: String]?
     let userData: JellyfinUserData?
+    var overview: String?
 
     enum CodingKeys: String, CodingKey {
         case id = "Id", name = "Name", type = "Type", indexNumber = "IndexNumber",
              parentIndexNumber = "ParentIndexNumber", seriesName = "SeriesName",
              seriesId = "SeriesId", runTimeTicks = "RunTimeTicks", imageTags = "ImageTags",
-             userData = "UserData"
+             userData = "UserData", overview = "Overview"
     }
 
     var displayTitle: String {

@@ -40,7 +40,7 @@ struct DownloadModulePickerView: View {
     var body: some View {
         NavigationStack {
             ModulePickerRows {
-                ForEach(moduleManager.modules) { module in
+                ForEach(moduleManager.episodeSources) { module in
                     DownloadModuleRow(
                         module: module,
                         mediaId: mediaId,

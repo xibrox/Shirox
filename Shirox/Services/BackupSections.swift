@@ -288,6 +288,8 @@ struct ModulesBackupPayload: Codable {
     var modules: [Entry]
     var activeModuleId: String?
     var lastUsedModuleId: String?
+    /// Nil in older backups, which leaves the pins as they are.
+    var pinnedModuleIds: [String]?
 }
 
 /// Installed modules, recorded by manifest URL and reinstalled by re-fetching.
@@ -313,7 +315,8 @@ struct ModulesBackupSection: BackupSection {
         }
         return ModulesBackupPayload(modules: entries,
                                     activeModuleId: d.string(forKey: Keys.active),
-                                    lastUsedModuleId: d.string(forKey: Keys.lastUsed))
+                                    lastUsedModuleId: d.string(forKey: Keys.lastUsed),
+                                    pinnedModuleIds: ModuleManager.shared.pinned.sorted())
     }
 
     @MainActor func apply(_ payload: ModulesBackupPayload) async throws -> [String] {
@@ -332,6 +335,7 @@ struct ModulesBackupSection: BackupSection {
         if let lastUsed = payload.lastUsedModuleId {
             UserDefaults.standard.set(lastUsed, forKey: Keys.lastUsed)
         }
+        if let pinned = payload.pinnedModuleIds { ModuleManager.shared.setPinned(Set(pinned)) }
 
         // A module whose manifest is unreachable is a warning, not a section failure: the
         // rest of the modules did install, and the user can add the missing one by URL.

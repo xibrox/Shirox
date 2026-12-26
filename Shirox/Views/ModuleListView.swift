@@ -9,19 +9,22 @@ struct ModuleListView: View {
     @Environment(\.dismiss) private var dismiss
     /// In a sheet, a Done button closes it — a Mac's sheet can't be swiped away.
     var showsDone = false
-    @State private var moduleURL = ""
     @State private var isRefreshing = false
-    @State private var isAddingModule = false
+    /// Why one of the app's own modules couldn't be added.
     @State private var addModuleError: String?
     @State private var isAddingLocalModule = false
     @State private var isAddingJellyfinModule = false
-    @FocusState private var isTextFieldFocused: Bool
     @State private var isCheckingAll = false
     /// Set after Check All finds broken modules, to offer removing them.
     @State private var offerRemovingBroken = false
     /// A module just added whose check failed, to keep or remove.
     @State private var failedNewModule: (module: ModuleDefinition, step: ModuleCheckStep, reason: String)?
-    @State private var showModuleImport = false
+    @State private var showsAddModule = false
+    /// The add sheet installed something, to check once it's gone.
+    @State private var didAddModule = false
+    /// One kind of module, or nil for all of them.
+    @State private var kind: ModuleKind?
+    @State private var query = ""
     /// The module whose script is open in the editor.
     @State private var editingScriptOf: ModuleDefinition?
     #if os(iOS)
@@ -57,20 +60,18 @@ struct ModuleListView: View {
             if usesFullScreen {
                 Group {
                     inUseHeader
-                    sourcesSection
-                    addModuleSection
                     errorSections
-                    promoSections
+                    filterSection
+                    groupSections
                 }
                 #if !os(tvOS)
                 .listRowSeparator(.hidden)
                 .listSectionSeparator(.hidden)
                 #endif
             } else {
-                addModuleSection
-                promoSections
                 errorSections
-                sourcesSection
+                filterSection
+                groupSections
             }
         }
             .softScrollEdges()
@@ -95,42 +96,20 @@ struct ModuleListView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
+                // In the bar, so it's a tap away however long the list is.
                 ToolbarItem(placement: .automatic) {
-                    Button {
-                        Task {
-                            isRefreshing = true
-                            await moduleManager.checkForUpdates()
-                            isRefreshing = false
-                        }
-                    } label: {
-                        if isRefreshing {
-                            ProgressView().scaleEffect(0.8)
-                        } else {
-                            IconView("arrow.clockwise")
-                                .font(.system(size: 14, weight: .medium))
-                        }
+                    Button { showsAddModule = true } label: {
+                        IconView("plus")
+                            .font(.system(size: 15, weight: .semibold))
                     }
-                    .disabled(moduleManager.modules.isEmpty || isRefreshing)
+                    .accessibilityLabel("modules.add_module")
                 }
                 ToolbarItem(placement: .automatic) {
-                    // Runs every module through a search, episodes and a stream.
-                    Button {
-                        Task {
-                            isCheckingAll = true
-                            await moduleManager.checkAll()
-                            isCheckingAll = false
-                            offerRemovingBroken = !moduleManager.brokenModules.isEmpty
-                        }
-                    } label: {
-                        if isCheckingAll {
-                            ProgressView().scaleEffect(0.8)
-                        } else {
-                            IconView("checkmark.shield")
-                                .font(.system(size: 14, weight: .medium))
-                        }
+                    if isRefreshing || isCheckingAll {
+                        ProgressView().scaleEffect(0.8)
+                    } else {
+                        maintenanceMenu
                     }
-                    .accessibilityLabel("modules.check_all_modules")
-                    .disabled(moduleManager.modules.isEmpty || isCheckingAll)
                 }
                 #if os(iOS)
                 ToolbarItem(placement: .automatic) {
@@ -161,20 +140,7 @@ struct ModuleListView: View {
             } message: { failed in
                 Text("modules.was_added_but_a_test \(failed.module.sourceName) \(failed.step.label.lowercased()) \(failed.reason)")
             }
-        .onChangeOf(moduleURL) { _ in
-            addModuleError = nil
-            moduleManager.errorMessage = nil
-        }
         #if !os(tvOS)
-        .sheet(isPresented: $showModuleImport, onDismiss: checkNewModule) {
-            NavigationStack {
-                ModuleImportView()
-            }
-            .environmentObject(moduleManager)
-            #if os(macOS)
-            .frame(minWidth: 520, minHeight: 640)
-            #endif
-        }
         .sheet(item: Binding(get: { editingScriptOf.map(EditingScript.init) },
                              set: { editingScriptOf = $0?.module })) { editing in
             NavigationStack {
@@ -186,7 +152,20 @@ struct ModuleListView: View {
             #endif
         }
         #endif
-        .sheet(item: $moduleManager.pendingRepo) { repo in
+        .sheet(isPresented: $showsAddModule, onDismiss: {
+            if didAddModule { checkNewModule() }
+            didAddModule = false
+        }, content: {
+            NavigationStack {
+                AddModuleView { didAddModule = true }
+            }
+            .environmentObject(moduleManager)
+            .appTint()
+            .macSheetFrame()
+        })
+        // The add sheet shows the repo of a link pasted there itself.
+        .sheet(item: Binding(get: { showsAddModule ? nil : moduleManager.pendingRepo },
+                             set: { if !showsAddModule { moduleManager.pendingRepo = $0 } })) { repo in
             ExtensionRepoSheet(repo: repo)
                 .environmentObject(moduleManager)
                 #if os(macOS)
@@ -195,44 +174,10 @@ struct ModuleListView: View {
         }
     }
 
-    @ViewBuilder private var promoSections: some View {
-        if !isLocalModuleInstalled {
-            Section {
-                if usesFullScreen {
-                    promoRow(icon: "folder.badge.plus", title: "modules.play_local_files", blurb: Text(Self.localFilesBlurb),
-                             isAdding: isAddingLocalModule, copyLink: copyLocalFilesURL, add: addLocalFilesModule)
-                } else {
-                    localFilesPromoCard
-                }
-            }
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-            #if !os(tvOS)
-            .listRowSeparator(.hidden)
-            #endif
-        }
-
-        if !isJellyfinModuleInstalled {
-            Section {
-                if usesFullScreen {
-                    promoRow(icon: "server.rack", title: "modules.connect_jellyfin", blurb: Text("modules.stream_your_own_jellyfin_server"),
-                             isAdding: isAddingJellyfinModule, copyLink: copyJellyfinURL, add: addJellyfinModule)
-                } else {
-                    jellyfinPromoCard
-                }
-            }
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-            #if !os(tvOS)
-            .listRowSeparator(.hidden)
-            #endif
-        }
-    }
-
     @ViewBuilder private var errorSections: some View {
         if let error = addModuleError {
             Section {
-                errorBanner(error)
+                ModuleErrorBanner(message: error)
             }
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
@@ -244,7 +189,7 @@ struct ModuleListView: View {
         // A failed add copies its message into `addModuleError` too — shown once, above.
         if let error = moduleManager.errorMessage, error != addModuleError {
             Section {
-                errorBanner(error)
+                ModuleErrorBanner(message: error)
             }
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
@@ -254,68 +199,194 @@ struct ModuleListView: View {
         }
     }
 
-    private var sourcesSection: some View {
+    /// Runs over every module: updates, and a search, episodes and a stream from each.
+    private var maintenanceMenu: some View {
+        Menu {
+            Button {
+                Task {
+                    isRefreshing = true
+                    await moduleManager.checkForUpdates()
+                    isRefreshing = false
+                }
+            } label: {
+                Label("settings.check_for_updates", icon: "arrow.clockwise")
+            }
+            Button {
+                Task {
+                    isCheckingAll = true
+                    await moduleManager.checkAll()
+                    isCheckingAll = false
+                    offerRemovingBroken = !moduleManager.brokenModules.isEmpty
+                }
+            } label: {
+                Label("modules.check_all_modules", icon: "checkmark.shield")
+            }
+        } label: {
+            IconView("ellipsis.circle")
+                .font(.system(size: 15, weight: .medium))
+        }
+        .disabled(moduleManager.modules.isEmpty)
+    }
+
+    // MARK: - Groups
+
+    /// One kind at a time, and a name to look for once the list is long.
+    @ViewBuilder private var filterSection: some View {
+        if !moduleManager.modules.isEmpty {
+            Section {
+                VStack(spacing: 12) {
+                    Picker("common.modules", selection: $kind.animation(.easeInOut(duration: 0.2))) {
+                        Text("common.all").tag(ModuleKind?.none)
+                        ForEach(ModuleKind.allCases) { Text($0.title).tag(Optional($0)) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    if moduleManager.modules.count > 8 {
+                        HStack(spacing: 8) {
+                            IconView("magnifyingglass").foregroundStyle(.secondary)
+                            TextField("modules.find_a_module", text: $query)
+                                .textFieldStyle(.plain)
+                                .autocorrectionDisabled()
+                            if !query.isEmpty {
+                                Button { query = "" } label: {
+                                    IconView("xmark.circle.fill").foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("common.reset")
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(height: 40)
+                        .background(Color.primary.opacity(0.08), in: Capsule())
+                    }
+                }
+                .padding(.horizontal, sideMargin)
+                .padding(.top, usesFullScreen ? 20 : 8)
+                .padding(.bottom, 8)
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            #if !os(tvOS)
+            .listRowSeparator(.hidden)
+            #endif
+        }
+    }
+
+    @ViewBuilder private var groupSections: some View {
+        let groups = ModuleGrouping.groups(moduleManager.modules, pinned: moduleManager.pinned, kind: kind, query: query)
+        if let pinned = groups.first(where: { $0.kind == nil }) {
+            section(pinned, title: String(localized: "modules.pinned"))
+        }
+        if kind == nil || kind == .shirox {
+            shiroxSection(groups.first { $0.kind == .shirox })
+        }
+        ForEach(groups.filter { $0.kind == .anime || $0.kind == .manga }) { group in
+            section(group, title: group.kind?.title ?? "")
+        }
+        if kind != .shirox, moduleManager.modules.allSatisfy({ $0.kind == .shirox }) {
+            Section {
+                emptyModulesView
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
+        } else if groups.isEmpty, kind != nil && kind != .shirox || !query.isEmpty {
+            Text("common.no_results")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+                .listRowBackground(Color.clear)
+        }
+    }
+
+    private func section(_ group: ModuleGroup, title: String) -> some View {
         Section {
-            ForEach(ProviderType.userProviders, id: \.self) { type in
+            rows(group)
+        } header: {
+            sectionTitle(title)
+        }
+    }
+
+    /// What comes with the app: the built-in sources, videos on the device and Jellyfin.
+    private func shiroxSection(_ group: ModuleGroup?) -> some View {
+        Section {
+            // Home and Search from Simkl are offered while signed in, as its search needs the account.
+            ForEach((ProviderType.userProviders + (simklAuth.isLoggedIn ? [.simkl] : []))
+                .filter { query.isEmpty || $0.displayName.localizedCaseInsensitiveContains(query) }, id: \.self) { type in
                 builtInProviderRow(type)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
             }
-            // Home and Search from Simkl — offered while signed in, as its search needs the account.
-            if simklAuth.isLoggedIn {
-                builtInProviderRow(.simkl)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-            }
-
-            if moduleManager.modules.isEmpty {
-                emptyModulesView
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-            } else {
-                ForEach(moduleManager.modules) { module in
-                    moduleRow(module)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                        .contextMenu {
-                            seanimeDubAction(module)
-                            shareModuleActions(module)
-                            #if !os(tvOS)
-                            Button {
-                                editingScriptOf = module
-                            } label: {
-                                Label("modules.edit_script", icon: "chevron.left.forwardslash.chevron.right")
-                            }
-                            if #available(iOS 16.0, macOS 13.0, *), let files = ModuleShareFiles.urls(for: module) {
-                                ShareLink(items: files) {
-                                    Label("modules.share_as_files", icon: "doc.on.doc")
-                                }
-                            }
-                            #endif
-                            Button {
-                                Task { await moduleManager.check(module) }
-                            } label: {
-                                Label("modules.check_again", icon: "checkmark.shield")
-                            }
-                            .disabled(moduleManager.checking.contains(module.id))
-                            Button(role: .destructive) {
-                                removeModule(module)
-                            } label: {
-                                Label("common.remove", icon: "trash")
-                            }
+            if let group { rows(group) }
+            if query.isEmpty {
+                Group {
+                    if !moduleManager.modules.contains(where: \.isLocalPlayback) {
+                        promoRow(icon: "folder.badge.plus", title: "modules.play_local_files", blurb: Text(Self.localFilesBlurb),
+                                 isAdding: isAddingLocalModule, link: localFilesModuleURL) {
+                            addOwnModule(localFilesModuleURL, isAdding: $isAddingLocalModule)
                         }
+                    }
+                    if !moduleManager.modules.contains(where: \.isJellyfin) {
+                        promoRow(icon: "server.rack", title: "modules.connect_jellyfin", blurb: Text("modules.stream_your_own_jellyfin_server"),
+                                 isAdding: isAddingJellyfinModule, link: jellyfinModuleURL) {
+                            addOwnModule(jellyfinModuleURL, isAdding: $isAddingJellyfinModule)
+                        }
+                    }
                 }
-                .onMove(perform: moduleManager.moveModules)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
             }
         } header: {
-            if usesFullScreen {
-                sectionTitle("modules.sources")
-            } else {
-                Text("modules.sources")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .textCase(.uppercase)
-            }
+            sectionTitle(ModuleKind.shirox.title)
+        }
+    }
+
+    private func rows(_ group: ModuleGroup) -> some View {
+        ForEach(group.modules) { module in
+            moduleRow(module)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .contextMenu {
+                    pinButton(module)
+                    seanimeDubAction(module)
+                    shareModuleActions(module)
+                    #if !os(tvOS)
+                    Button {
+                        editingScriptOf = module
+                    } label: {
+                        Label("modules.edit_script", icon: "chevron.left.forwardslash.chevron.right")
+                    }
+                    if #available(iOS 16.0, macOS 13.0, *), let files = ModuleShareFiles.urls(for: module) {
+                        ShareLink(items: files) {
+                            Label("modules.share_as_files", icon: "doc.on.doc")
+                        }
+                    }
+                    #endif
+                    Button {
+                        Task { await moduleManager.check(module) }
+                    } label: {
+                        Label("modules.check_again", icon: "checkmark.shield")
+                    }
+                    .disabled(moduleManager.checking.contains(module.id))
+                    Button(role: .destructive) {
+                        removeModule(module)
+                    } label: {
+                        Label("common.remove", icon: "trash")
+                    }
+                }
+                #if !os(tvOS)
+                .swipeActions(edge: .leading) { pinButton(module) }
+                #endif
+        }
+        .onMove { moduleManager.moveModules(in: group.modules, from: $0, to: $1) }
+    }
+
+    private func pinButton(_ module: ModuleDefinition) -> some View {
+        let isPinned = moduleManager.pinned.contains(module.id)
+        return Button {
+            withAnimation { moduleManager.togglePin(module) }
+        } label: {
+            Label(isPinned ? LocalizedStringKey("modules.unpin") : LocalizedStringKey("modules.pin"),
+                  icon: isPinned ? "bookmark.slash" : "bookmark")
         }
     }
 
@@ -382,9 +453,9 @@ struct ModuleListView: View {
     }
 
     @ViewBuilder
-    private func sectionTitle(_ key: LocalizedStringKey) -> some View {
+    private func sectionTitle(_ title: String) -> some View {
         if usesFullScreen {
-            Text(key)
+            Text(title)
                 .font(.system(size: 22, weight: .heavy))
                 .tracking(-0.4)
                 .foregroundStyle(Color.primary)
@@ -392,7 +463,10 @@ struct ModuleListView: View {
                 .padding(.leading, sideMargin - 20)
                 .padding(.top, 10)
         } else {
-            Text(key)
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .textCase(.uppercase)
         }
     }
 
@@ -440,66 +514,10 @@ struct ModuleListView: View {
         }
     }
 
-    // MARK: - Add Module
-    /// A link to paste, or a module's files.
-    private var addModuleSection: some View {
-        Section {
-            HStack(spacing: 10) {
-                IconView("link")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 22)
-                TextField("modules.module_json_url", text: $moduleURL)
-                    .textContentType(.URL)
-                    .autocorrectionDisabled()
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.URL)
-                    .submitLabel(.go)
-                    #endif
-                    .focused($isTextFieldFocused)
-                    .disabled(isAddingModule)
-                    .onSubmit { addModule() }
-                if isAddingModule {
-                    ProgressView()
-                } else if !moduleURL.isEmpty {
-                    Button("modules.add", action: addModule)
-                        .font(.body.weight(.semibold))
-                        .buttonStyle(.borderless)
-                } else {
-                    Button {
-                        if let text = Clipboard.string?.trimmingCharacters(in: .whitespacesAndNewlines) { moduleURL = text }
-                    } label: {
-                        IconView("doc.on.clipboard")
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("modules.paste_link")
-                }
-            }
-            .modifier(AddModuleRow(isBare: usesFullScreen, margin: sideMargin, isField: true))
-            #if !os(tvOS)
-            Button {
-                showModuleImport = true
-            } label: {
-                Label {
-                    Text("modules.import_from_files").foregroundStyle(Color.primary)
-                } icon: {
-                    IconView("doc.badge.plus").foregroundStyle(.secondary)
-                }
-            }
-            .modifier(AddModuleRow(isBare: usesFullScreen, margin: sideMargin, isField: false))
-            #endif
-        } header: {
-            sectionTitle("modules.add_module")
-        } footer: {
-            Text("modules.paste_a_modules_json_link")
-                .padding(.leading, usesFullScreen ? sideMargin - 20 : 0)
-        }
-    }
-
     // MARK: - Promos
     /// A module of the app's own that isn't installed yet.
     private func promoRow(icon: String, title: LocalizedStringKey, blurb: Text, isAdding: Bool,
-                          copyLink: @escaping () -> Void, add: @escaping () -> Void) -> some View {
+                          link: String, add: @escaping () -> Void) -> some View {
         HStack(spacing: 14) {
             IconView(icon)
                 .font(.system(size: 20, weight: .semibold))
@@ -527,165 +545,8 @@ struct ModuleListView: View {
         .padding(.vertical, 8)
         .contentShape(Rectangle())
         .contextMenu {
-            Button(action: copyLink) { Label("modules.copy_link", icon: "link") }
+            Button { Clipboard.copy(link) } label: { Label("modules.copy_link", icon: "link") }
         }
-    }
-
-    // MARK: - Local Files Promo
-    private var isLocalModuleInstalled: Bool {
-        moduleManager.modules.contains { $0.isLocalPlayback }
-    }
-
-    private var localFilesPromoCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                IconView("folder.badge.plus")
-                    .font(.title2)
-                    .foregroundStyle(Color.primary)
-                    .frame(width: 44, height: 44)
-                    .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("modules.play_local_files")
-                        .font(.headline)
-                    Text(Self.localFilesBlurb)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            HStack(spacing: 8) {
-                Text(localFilesModuleURL)
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 8)
-                Button {
-                    copyLocalFilesURL()
-                } label: {
-                    IconView("doc.on.doc")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-            }
-
-            Button {
-                addLocalFilesModule()
-            } label: {
-                HStack {
-                    Spacer()
-                    if isAddingLocalModule {
-                        ProgressView().scaleEffect(0.8)
-                    } else {
-                        Label("modules.add_module", icon: "plus.circle.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.primary)
-                    }
-                    Spacer()
-                }
-                .padding(.vertical, 10)
-                .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-            }
-            .buttonStyle(.plain)
-            .disabled(isAddingLocalModule)
-        }
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-    }
-
-    // MARK: - Jellyfin Promo
-    private var isJellyfinModuleInstalled: Bool {
-        moduleManager.modules.contains { $0.isJellyfin }
-    }
-
-    private var jellyfinPromoCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                IconView("server.rack")
-                    .font(.title2)
-                    .foregroundStyle(Color.primary)
-                    .frame(width: 44, height: 44)
-                    .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("modules.connect_jellyfin")
-                        .font(.headline)
-                    Text("modules.stream_your_own_jellyfin_server")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            HStack(spacing: 8) {
-                Text(jellyfinModuleURL)
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 8)
-                Button {
-                    copyJellyfinURL()
-                } label: {
-                    IconView("doc.on.doc")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-            }
-
-            Button {
-                addJellyfinModule()
-            } label: {
-                HStack {
-                    Spacer()
-                    if isAddingJellyfinModule {
-                        ProgressView().scaleEffect(0.8)
-                    } else {
-                        Label("modules.add_module", icon: "plus.circle.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.primary)
-                    }
-                    Spacer()
-                }
-                .padding(.vertical, 10)
-                .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-            }
-            .buttonStyle(.plain)
-            .disabled(isAddingJellyfinModule)
-        }
-        .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-    }
-
-    // MARK: - Error Banner
-    private func errorBanner(_ error: String) -> some View {
-        HStack(spacing: 8) {
-            IconView("xmark.circle.fill")
-                .foregroundStyle(Color.red)   // Error remains red for clarity
-            Text(error)
-                .font(.subheadline)
-                .foregroundStyle(Color.red)
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        #if os(iOS)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
-        #elseif os(tvOS)
-        // tvOS has no grouped background color; the row sits on the screen's own backdrop.
-        #else
-        .background(Color(.controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
-        #endif
-        .padding(.horizontal, 16)
-        .padding(.vertical, 4)
     }
 
     // MARK: - Built-in Provider Row
@@ -843,10 +704,18 @@ struct ModuleListView: View {
             Text("modules.no_modules_installed")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Text("modules.paste_a_module_json_url")
+            Text("modules.paste_a_modules_json_link")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)
+            Button { showsAddModule = true } label: {
+                Text("modules.add_module")
+                    .font(.system(size: 15, weight: .bold))
+                    .padding(.horizontal, 18)
+                    .frame(height: 40)
+                    .background(Color.primary.opacity(0.1), in: Capsule())
+            }
+            .buttonStyle(.plain)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 24)
@@ -899,45 +768,6 @@ struct ModuleListView: View {
         #endif
     }
 
-    private func addModule() {
-        let trimmedURL = moduleURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedURL.isEmpty, let url = URL(string: trimmedURL) else {
-            addModuleError = String(localized: "modules.invalid_url")
-            #if os(iOS)
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
-            #endif
-            return
-        }
-
-        withAnimation {
-            addModuleError = nil
-            isAddingModule = true
-        }
-
-        Task {
-            await moduleManager.addModule(from: url)
-
-            await MainActor.run {
-                withAnimation {
-                    isAddingModule = false
-                    if moduleManager.errorMessage == nil {
-                        moduleURL = ""
-                        isTextFieldFocused = false
-                        #if os(iOS)
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
-                        #endif
-                        checkNewModule()
-                    } else {
-                        addModuleError = moduleManager.errorMessage
-                        #if os(iOS)
-                        UINotificationFeedbackGenerator().notificationOccurred(.error)
-                        #endif
-                    }
-                }
-            }
-        }
-    }
-
     /// Tests a module just added, and warns when it doesn't get as far as a stream.
     private func checkNewModule() {
         guard let id = moduleManager.lastAddedModuleID,
@@ -950,85 +780,22 @@ struct ModuleListView: View {
         }
     }
 
-    private func copyLocalFilesURL() {
-        #if os(iOS)
-        UIPasteboard.general.string = localFilesModuleURL
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        #elseif os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(localFilesModuleURL, forType: .string)
-        #endif
-    }
-
-    private func addLocalFilesModule() {
-        guard let url = URL(string: localFilesModuleURL) else {
-            addModuleError = String(localized: "modules.invalid_url")
-            return
-        }
+    /// Installs one of the app's own modules.
+    private func addOwnModule(_ link: String, isAdding: Binding<Bool>) {
+        guard let url = URL(string: link) else { return }
         withAnimation {
             addModuleError = nil
-            moduleManager.errorMessage = nil
-            isAddingLocalModule = true
+            isAdding.wrappedValue = true
         }
         Task {
             await moduleManager.addModule(from: url)
-
-            await MainActor.run {
-                withAnimation {
-                    isAddingLocalModule = false
-                    if moduleManager.errorMessage == nil {
-                        #if os(iOS)
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
-                        #endif
-                    } else {
-                        addModuleError = moduleManager.errorMessage
-                        #if os(iOS)
-                        UINotificationFeedbackGenerator().notificationOccurred(.error)
-                        #endif
-                    }
-                }
+            withAnimation {
+                isAdding.wrappedValue = false
+                addModuleError = moduleManager.errorMessage
             }
-        }
-    }
-
-    private func copyJellyfinURL() {
-        #if os(iOS)
-        UIPasteboard.general.string = jellyfinModuleURL
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        #elseif os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(jellyfinModuleURL, forType: .string)
-        #endif
-    }
-
-    private func addJellyfinModule() {
-        guard let url = URL(string: jellyfinModuleURL) else {
-            addModuleError = String(localized: "modules.invalid_url")
-            return
-        }
-        withAnimation {
-            addModuleError = nil
-            moduleManager.errorMessage = nil
-            isAddingJellyfinModule = true
-        }
-        Task {
-            await moduleManager.addModule(from: url)
-
-            await MainActor.run {
-                withAnimation {
-                    isAddingJellyfinModule = false
-                    if moduleManager.errorMessage == nil {
-                        #if os(iOS)
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
-                        #endif
-                    } else {
-                        addModuleError = moduleManager.errorMessage
-                        #if os(iOS)
-                        UINotificationFeedbackGenerator().notificationOccurred(.error)
-                        #endif
-                    }
-                }
-            }
+            #if os(iOS)
+            UINotificationFeedbackGenerator().notificationOccurred(addModuleError == nil ? .success : .error)
+            #endif
         }
     }
 
@@ -1037,27 +804,6 @@ struct ModuleListView: View {
         #if os(iOS)
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         #endif
-    }
-}
-
-/// The ways to add a module, without the list's box around them in the full-screen design.
-private struct AddModuleRow: ViewModifier {
-    let isBare: Bool
-    let margin: CGFloat
-    let isField: Bool
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if isBare {
-            content
-                .padding(.horizontal, isField ? 16 : 0)
-                .frame(minHeight: 50)
-                .background { if isField { Capsule().fill(Color.primary.opacity(0.08)) } }
-                .listRowInsets(EdgeInsets(top: 4, leading: margin, bottom: 4, trailing: margin))
-                .listRowBackground(Color.clear)
-        } else {
-            content
-        }
     }
 }
 
