@@ -80,6 +80,8 @@ struct FullScreenSchedule: View {
                 }
                 .padding(.horizontal, FullScreenMetrics.margin)
             }
+            // The header has its own shade; the system's would end in a hard line under the bar.
+            .hideScrollEdgeEffect()
         }
     }
 }

@@ -143,6 +143,8 @@ struct FullScreenHome: View {
                     }
                     .padding(.horizontal, 20)
                 }
+                // Right under the bar, the row got a blurred strip of its own, with a hard top edge.
+                .hideScrollEdgeEffect()
                 .mask {
                     HStack(spacing: 0) {
                         Color.black
