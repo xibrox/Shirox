@@ -16,6 +16,10 @@ struct PlayerTopBar: View {
     var topPadding: CGFloat = 24
     var isLandscape: Bool = true
     var showDismiss: Bool = true
+    /// The full-screen design: a back button and one row of buttons, the rest in a menu. The
+    /// title is in the bottom bar.
+    var isFullScreenDesign = false
+    var onMenuOpen: () -> Void = {}
     #if os(macOS)
     /// The native engine's player, which AirPlay can take to another screen. Nil on mpv.
     var airPlayPlayer: AVPlayer?
@@ -50,6 +54,69 @@ struct PlayerTopBar: View {
     }
 
     var body: some View {
+        #if os(iOS)
+        if isFullScreenDesign { fullScreenBar } else { titledBar }
+        #else
+        titledBar
+        #endif
+    }
+
+    #if os(iOS)
+    private var fullScreenBar: some View {
+        HStack {
+            Button(action: onDismiss) {
+                IconView("chevron.left")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .mediaGlassChrome(Circle(), enabled: playerLiquidGlass, off: Color.white.opacity(0.25))
+            }
+            .accessibilityLabel("profile.close")
+            Spacer()
+            HStack(spacing: 4) {
+                #if !targetEnvironment(macCatalyst)
+                CastButton().frame(width: 38, height: 44)
+                #endif
+                AirPlayButton().frame(width: 38, height: 44)
+                if let onPiP {
+                    barButton("pip.enter", action: onPiP)
+                        .accessibilityLabel("app.picture_in_picture")
+                }
+                barButton("lock.open.fill") {
+                    withAnimation(.easeInOut(duration: 0.2)) { isLocked = true }
+                }
+                .accessibilityLabel("player.lock_controls")
+                PlayerMenuButton(menuTitle: "", label: .symbol("ellipsis", size: 17, weight: .semibold),
+                                 items: moreItems, onOpen: onMenuOpen)
+                    .frame(width: 38, height: 44)
+                    .accessibilityLabel("player.more_settings")
+            }
+            .padding(.horizontal, 8)
+            .mediaGlassChrome(Capsule(), enabled: playerLiquidGlass, off: Color.white.opacity(0.2))
+        }
+        .padding(.top, topPadding)
+    }
+
+    private func barButton(_ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            IconView(icon)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 38, height: 44)
+                .contentShape(Rectangle())
+        }
+    }
+
+    private func moreItems() -> [PlayerMenuItem] {
+        var items = [PlayerMenuItem(title: String(localized: "player.mute"), isOn: isMuted) { isMuted.toggle() }]
+        if let onInfo {
+            items.append(PlayerMenuItem(title: String(localized: "player.video_details"), isOn: isInfoShown, action: onInfo))
+        }
+        return items
+    }
+    #endif
+
+    private var titledBar: some View {
         // The title takes the room between the dismiss button and the right capsule and is
         // centred in it. Centred on the screen instead, it had to clear the wider side on both
         // sides, and the landscape capsule (info, Cast, AirPlay, PiP, mute, lock) left it little.

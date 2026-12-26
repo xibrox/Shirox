@@ -3,6 +3,8 @@ import SwiftUI
 struct PlayerSkipButton: View {
     let segmentType: SkipSegmentType
     let onSkip: () -> Void
+    /// The show's colours, in the full-screen design.
+    var tint: ArtworkTint?
     @AppStorage("playerLiquidGlass") private var playerLiquidGlass = true
 
     private var isPad: Bool {
@@ -14,6 +16,26 @@ struct PlayerSkipButton: View {
     }
 
     var body: some View {
+        if let tint {
+            Button(action: onSkip) {
+                HStack(spacing: 7) {
+                    Text(segmentType.label)
+                        .font(.system(size: 16, weight: .bold))
+                    IconView("forward.end.fill")
+                        .font(.system(size: 13, weight: .bold))
+                }
+                .foregroundStyle(tint.shade)
+                .padding(.horizontal, 18)
+                .frame(height: 44)
+                .background(tint.accent, in: Capsule())
+            }
+            .buttonStyle(PressStyle(scale: 0.94))
+        } else {
+            glassButton
+        }
+    }
+
+    private var glassButton: some View {
         Button(action: onSkip) {
             HStack(spacing: isPad ? 8 : 5) {
                 IconView("forward.end.fill")

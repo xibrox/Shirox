@@ -10,6 +10,7 @@ struct JellyfinLibraryView: View {
     @State private var isLoading = false
     @State private var error: String?
     @State private var searchTask: Task<Void, Never>?
+    @Environment(\.usesFullScreenGrid) private var isFullScreen
 
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 12)]
 
@@ -17,31 +18,42 @@ struct JellyfinLibraryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
+                    .padding(.horizontal, 16)
 
                 if !combinedContinue.isEmpty && query.isEmpty {
                     continueRow
                 }
 
                 if isLoading {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+                    CardGridLoading()
+                        .padding(.top, isFullScreen ? 0 : 40)
                 } else if let error {
                     Text(error).font(.caption).foregroundStyle(.red)
                         .frame(maxWidth: .infinity).padding(.top, 40)
+                        .padding(.horizontal, 16)
                 } else {
                     if query.isEmpty && !combinedContinue.isEmpty {
                         Text("common.library")
-                            .font(.headline)
+                            .font(headingFont)
                             .padding(.top, 12)
+                            .padding(.horizontal, 16)
                     }
                     grid
                 }
             }
-            .padding(16)
+            .padding(.vertical, 16)
         }
         .softScrollEdges()
+        .fullScreenGridGround(groundImageURL)
         .searchable(text: $query, prompt: String(localized: "library.search_your_jellyfin_library"))
         .onChangeOf(query) { _ in scheduleSearch() }
         .task { await loadInitial() }
+    }
+
+    private var headingFont: Font { isFullScreen ? .system(size: 22, weight: .heavy) : .headline }
+
+    private var groundImageURL: String? {
+        (combinedContinue.first ?? items.first).flatMap { JellyfinService.shared.imageURL(for: $0)?.absoluteString }
     }
 
     private var header: some View {
@@ -67,23 +79,25 @@ struct JellyfinLibraryView: View {
 
     private var continueRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("shared.continue_watching").font(.headline)
+            Text("shared.continue_watching").font(headingFont)
+                .padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
                     ForEach(combinedContinue) { item in
                         Button { Task { await JellyfinPlaybackCoordinator.shared.play(item: item) } } label: {
                             JellyfinContinueCard(item: item)
-                                .frame(width: 200)
+                                .frame(width: isFullScreen ? 232 : 200)
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(.horizontal, 16)
             }
         }
     }
 
     private var grid: some View {
-        LazyVGrid(columns: columns, spacing: 12) {
+        CardGrid(columns: columns) {
             ForEach(items) { item in
                 if item.type == "Series" {
                     NavigationLink { JellyfinSeriesView(series: item) } label: {

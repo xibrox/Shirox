@@ -34,7 +34,7 @@ enum PlayerMenuLabel {
 }
 
 enum PlayerMenuWeight {
-    case medium, semibold, heavy
+    case medium, semibold, bold, heavy
 
     // Each platform's menu button maps the weight onto its own font type.
     #if os(iOS)
@@ -42,6 +42,7 @@ enum PlayerMenuWeight {
         switch self {
         case .medium: return .medium
         case .semibold: return .semibold
+        case .bold: return .bold
         case .heavy: return .heavy
         }
     }
@@ -50,6 +51,7 @@ enum PlayerMenuWeight {
         switch self {
         case .medium: return .medium
         case .semibold: return .semibold
+        case .bold: return .bold
         case .heavy: return .heavy
         }
     }
@@ -58,6 +60,7 @@ enum PlayerMenuWeight {
         switch self {
         case .medium: return .medium
         case .semibold: return .semibold
+        case .bold: return .bold
         case .heavy: return .heavy
         }
     }
@@ -66,6 +69,7 @@ enum PlayerMenuWeight {
         switch self {
         case .medium: return .medium
         case .semibold: return .semibold
+        case .bold: return .bold
         case .heavy: return .heavy
         }
     }

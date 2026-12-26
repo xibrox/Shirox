@@ -5,6 +5,8 @@ struct PlayerSubtitleOverlay: View {
     let currentTime: Double
     let showControls: Bool
     @ObservedObject var settings: SubtitleSettingsManager
+    /// How far up the screen the controls reach, where they're taller than the usual bar.
+    var controlsTop: CGFloat?
 
     /// Every cue showing now, one under the other. Cues overlap: a sign ("Map of Island") stays
     /// up for many seconds while the dialogue under it changes, and showing only the first
@@ -30,6 +32,13 @@ struct PlayerSubtitleOverlay: View {
     }
 
     // How far the subtitle rises when controls appear.
+    private var restingPadding: CGFloat { 15 + max(0, CGFloat(settings.bottomPadding) - controlsRiseOffset) }
+
+    private var controlsRise: CGFloat {
+        guard let controlsTop else { return min(CGFloat(settings.bottomPadding), controlsRiseOffset) }
+        return max(0, controlsTop + 8 - restingPadding)
+    }
+
     // Controls bottom bar occupies max(16, safeInset+8) inset from physical bottom
     // plus ~60pt for buttons+slider.  Subtract safeInset to get the height above
     // the safe area edge where the bar top sits.
@@ -84,11 +93,11 @@ struct PlayerSubtitleOverlay: View {
                     // Hidden floor: 8pt minimum above safe-area edge so the subtitle
                     // never sits flush with the screen bottom. Once bottomPadding
                     // exceeds controlsRiseOffset both states lift together.
-                    .padding(.bottom, 15 + max(0, CGFloat(settings.bottomPadding) - controlsRiseOffset))
+                    .padding(.bottom, restingPadding)
                     // Controls-visible rise is capped at controlsRiseOffset so the
                     // subtitle never overshoots the progress bar regardless of the
                     // slider value.
-                    .offset(y: showControls ? -min(CGFloat(settings.bottomPadding), controlsRiseOffset) : 0)
+                    .offset(y: showControls ? -controlsRise : 0)
                     .animation(.easeInOut(duration: 0.2), value: showControls)
                     // No enter/exit animation between cues — cues snap in and out so
                     // text never lags behind audio.

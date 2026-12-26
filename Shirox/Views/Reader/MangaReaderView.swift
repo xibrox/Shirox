@@ -183,6 +183,12 @@ struct MangaReaderView: View {
     @State private var isAutoScrolling = false
     @AppStorage("mangaAutoScrollSpeed") private var autoScrollSpeed = 120.0
     @AppStorage("readerLiquidGlass") private var readerLiquidGlass = true
+    @AppStorage(DetailLayoutSetting.newReaderKey) private var newReader = true
+    /// The cover's colours, for the new design's controls.
+    @State private var artworkTint = ArtworkTint.neutral
+    /// The page a finger is at on the new design's page line; nil while none is.
+    @State private var draggedPage: Int?
+    @State private var showsChapters = false
     /// Apple Books' page curl for the paged modes; off, pages slide.
     @AppStorage("readerPageCurl") private var pageCurl = true
     @AppStorage(ReaderTapZone.enabledKey) private var tapZones = true
@@ -239,6 +245,8 @@ struct MangaReaderView: View {
     }
 
     private var mode: MangaReadingMode { MangaReadingMode(rawValue: modeRaw) ?? .vertical }
+    /// The iPhone's new design: slim bars, the page left uncovered between them.
+    private var usesNewDesign: Bool { newReader && DetailLayoutSetting.isPhone }
     private var isRTL: Bool { mode == .pagedRTL }
     /// Reversed (vertical only): the tap sides, the slider and the chapter buttons all flip.
     private var controlsReversed: Bool {
@@ -312,6 +320,9 @@ struct MangaReaderView: View {
                 .allowsHitTesting(false)
         }
         .statusBar(hidden: !chromeVisible)
+        .sheet(isPresented: $showsChapters) {
+            ReaderChapterList(chapters: context.chapters, current: displayedChapterIndex) { goToChapter($0) }
+        }
         .task { await loadChapter(displayedChapterIndex) }
         .onChangeOf(currentPage) { page in
             updateDisplayedChapter(for: page)
@@ -533,11 +544,17 @@ struct MangaReaderView: View {
     private var chrome: some View {
         VStack(spacing: 0) {
             if chromeVisible {
-                topBar.transition(.move(edge: .top).combined(with: .opacity))
+                Group {
+                    if usesNewDesign { slimTopBar } else { topBar }
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
             Spacer()
             if chromeVisible, !isLoading, loadError == nil, !strip.isEmpty {
-                bottomBar.transition(.move(edge: .bottom).combined(with: .opacity))
+                Group {
+                    if usesNewDesign { slimBottomBar } else { bottomBar }
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if isAutoScrolling, mode == .vertical {
                 // Chrome hidden but still auto-scrolling: the pause control must
                 // never disappear mid-scroll. Same right-side glass button as in
@@ -549,7 +566,7 @@ struct MangaReaderView: View {
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(.black)
                             .frame(width: 46, height: 46)
-                            .readerGlass(Circle(), tint: .white, enabled: readerLiquidGlass)
+                            .readerGlass(Circle(), tint: usesNewDesign ? artworkTint.accent : .white, enabled: readerLiquidGlass)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -564,13 +581,7 @@ struct MangaReaderView: View {
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            Button {
-                saveTask?.cancel()
-                performSave()
-                // Upright before leaving, so the screen underneath never shows sideways.
-                PlayerPresenter.shared.resetToAppOrientation(shouldRotate: true)
-                dismiss()
-            } label: {
+            Button(action: close) {
                 IconView("xmark")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(.white)
@@ -594,30 +605,7 @@ struct MangaReaderView: View {
             Spacer()
 
             Menu {
-                Picker("reader.reading_mode", selection: Binding(
-                    get: { modeRaw },
-                    set: { newMode in
-                        guard newMode != modeRaw else { return }
-                        pageAtModeSwitch = (displayedChapterIndex, pageInChapter)
-                        modeRaw = newMode
-                    })) {
-                    ForEach(MangaReadingMode.allCases) { m in
-                        Label(m.label, icon: m.icon).tag(m.rawValue)
-                    }
-                }
-                Toggle(isOn: $pageCurl) {
-                    Label("reader.page_curl", icon: "book.pages")
-                }
-                .disabled(mode == .vertical)
-                Section {
-                    Toggle(isOn: $tapZones) {
-                        Label(mode == .vertical ? String(localized: "reader.tap_sides_to_scroll") : String(localized: "reader.tap_sides_to_turn"), icon: "hand.tap")
-                    }
-                    Toggle(isOn: $tapZonesReversed) {
-                        Label("reader.reverse_direction", icon: "arrow.left.arrow.right")
-                    }
-                    .disabled(mode != .vertical)
-                }
+                readerMenu
             } label: {
                 IconView("book")
                     .font(.system(size: 18, weight: .semibold))
@@ -634,6 +622,197 @@ struct MangaReaderView: View {
                            startPoint: .top, endPoint: .bottom)
         )
     }
+
+    private func close() {
+        saveTask?.cancel()
+        performSave()
+        // Upright before leaving, so the screen underneath never shows sideways.
+        PlayerPresenter.shared.resetToAppOrientation(shouldRotate: true)
+        dismiss()
+    }
+
+    @ViewBuilder private var readerMenu: some View {
+        Picker("reader.reading_mode", selection: Binding(
+            get: { modeRaw },
+            set: { newMode in
+                guard newMode != modeRaw else { return }
+                pageAtModeSwitch = (displayedChapterIndex, pageInChapter)
+                modeRaw = newMode
+            })) {
+            ForEach(MangaReadingMode.allCases) { m in
+                Label(m.label, icon: m.icon).tag(m.rawValue)
+            }
+        }
+        Toggle(isOn: $pageCurl) {
+            Label("reader.page_curl", icon: "book.pages")
+        }
+        .disabled(mode == .vertical)
+        Section {
+            Toggle(isOn: $tapZones) {
+                Label(mode == .vertical ? String(localized: "reader.tap_sides_to_scroll") : String(localized: "reader.tap_sides_to_turn"), icon: "hand.tap")
+            }
+            Toggle(isOn: $tapZonesReversed) {
+                Label("reader.reverse_direction", icon: "arrow.left.arrow.right")
+            }
+            .disabled(mode != .vertical)
+        }
+    }
+
+    // MARK: New design
+
+    private var slimTopBar: some View {
+        HStack(spacing: 12) {
+            Button(action: close) {
+                IconView("chevron.left")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .readerGlass(Circle(), enabled: readerLiquidGlass)
+            }
+            .accessibilityLabel("profile.close")
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(context.mangaTitle)
+                    .font(.system(size: 17, weight: .heavy))
+                    .foregroundStyle(.white)
+                Text(displayedChapter?.displayName ?? "")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(artworkTint.accent)
+            }
+            .lineLimit(1)
+            .shadow(color: .black.opacity(0.5), radius: 4)
+            .accessibilityElement(children: .combine)
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 4) {
+                Button { showsChapters = true } label: { slimBarIcon("list.bullet") }
+                    .accessibilityLabel("detail.chapters_menu")
+                Menu {
+                    readerMenu
+                } label: {
+                    slimBarIcon("ellipsis")
+                }
+                .accessibilityLabel("reader.reader_settings")
+            }
+            .padding(.horizontal, 6)
+            .readerGlass(Capsule(), enabled: readerLiquidGlass)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 24)
+        .background {
+            LinearGradient(colors: [.black.opacity(0.8), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+        }
+        .background {
+            // The cover, never seen: read for its colours.
+            CachedAsyncImage(urlString: context.coverImage, onLoad: { image in
+                guard let cgImage = image.cgImage, let found = ArtworkTint(cgImage: cgImage) else { return }
+                withAnimation(.easeInOut(duration: 0.3)) { artworkTint = found }
+            })
+            .frame(width: 1, height: 1)
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func slimBarIcon(_ icon: String) -> some View {
+        IconView(icon)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 42, height: 44)
+            .contentShape(Rectangle())
+    }
+
+    private var slimBottomBar: some View {
+        let pages = displayedChapterPages
+        return VStack(spacing: 0) {
+            if let draggedPage {
+                ReaderPageStrip(pages: pages, page: draggedPage, runsRightToLeft: sliderRunsRightToLeft,
+                                referer: referer, accent: artworkTint.accent)
+                    .padding(.bottom, 6)
+                    .transition(.opacity)
+            }
+
+            if mode == .vertical {
+                HStack(spacing: 10) {
+                    if isAutoScrolling {
+                        IconView("tortoise.fill")
+                        Slider(value: $autoScrollSpeed, in: Self.autoScrollSpeedRange)
+                            .tint(.white)
+                        IconView("hare.fill")
+                    } else {
+                        Spacer()
+                    }
+                    Button { toggleAutoScroll() } label: {
+                        IconView(isAutoScrolling ? "pause.fill" : "play.fill")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(artworkTint.shade)
+                            .frame(width: 50, height: 50)
+                            .background(artworkTint.accent, in: Circle())
+                    }
+                    .accessibilityLabel(isAutoScrolling ? String(localized: "reader.stop_auto_scroll") : String(localized: "reader.auto_scroll"))
+                    .padding(.leading, 6)
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.8))
+            }
+
+            HStack(spacing: 6) {
+                slimChapterButton(previous: !controlsReversed)
+                if pages.count > 1 {
+                    ReaderPageLine(pages: pages, page: pageInChapter, runsRightToLeft: sliderRunsRightToLeft,
+                                   referer: referer, accent: artworkTint.accent, draggedPage: $draggedPage,
+                                   onPick: { jump(toChapterPage: $0) })
+                } else {
+                    Spacer()
+                }
+                slimChapterButton(previous: controlsReversed)
+            }
+
+            // Per-chapter position, never a combined-strip count.
+            Text("reader.page_of \((draggedPage ?? pageInChapter) + 1) \(displayedChapterPageCount)")
+                .font(.system(size: 14, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.9))
+                .accessibilityHidden(pages.count > 1)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 44)
+        .padding(.bottom, 10)
+        .background {
+            // Dark by the first row: in scroll mode the pages under it are often white.
+            LinearGradient(stops: [.init(color: .black.opacity(0), location: 0), .init(color: .black.opacity(0.6), location: 0.28),
+                                   .init(color: .black.opacity(0.9), location: 1)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+        }
+        .animation(.easeOut(duration: 0.2), value: draggedPage == nil)
+        .animation(.easeOut(duration: 0.2), value: isAutoScrolling)
+    }
+
+    /// The images of the chapter on screen, in reading order.
+    private var displayedChapterPages: [String] {
+        strip.filter { $0.chapterIdx == displayedChapterIndex }.map(\.url)
+    }
+
+    private func slimChapterButton(previous: Bool) -> some View {
+        let enabled = previous ? hasPrevChapter : hasNextChapter
+        return Button { goToChapter(displayedChapterIndex + (previous ? -1 : 1)) } label: {
+            IconView(previous ? "backward.end.fill" : "forward.end.fill")
+                .font(.system(size: 18, weight: .semibold))
+                .scaleEffect(x: controlsReversed ? -1 : 1, y: 1)
+                .foregroundStyle(.white.opacity(enabled ? 1 : 0.3))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .disabled(!enabled)
+        .accessibilityLabel(previous ? String(localized: "reader.previous_chapter") : String(localized: "reader.next_chapter"))
+    }
+
+    // MARK: Old design
 
     private var bottomBar: some View {
         VStack(spacing: 8) {
@@ -743,7 +922,7 @@ struct MangaReaderView: View {
                     .readerGlass(Capsule(), enabled: readerLiquidGlass)
             }
             .buttonStyle(.plain)
-            .padding(.bottom, chromeVisible ? 118 : 40)
+            .padding(.bottom, chromeVisible ? (usesNewDesign && mode == .vertical ? 150 : 118) : 40)
         }
     }
 
@@ -1107,6 +1286,25 @@ struct MangaReaderView: View {
         if mode == .vertical {
             verticalProxy?.scrollTo(global, anchor: .top)
         }
+    }
+
+    /// The new page line's one jump, when the finger lifts. The strip dropped a single `scrollTo`
+    /// to a page it hadn't laid out, which the slider's stream of them hid, so in vertical mode
+    /// this lands the way a resume does.
+    private func jump(toChapterPage page: Int) {
+        guard mode == .vertical, !strip.isEmpty else { return scrub(toChapterPage: page) }
+        let target = min(displayedChapterStripStart + page, strip.count - 1)
+        if isAutoScrolling {
+            // Moving on its own, the strip would never settle on the page; it goes on from there.
+            autoScroller.stop()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                if isAutoScrolling { autoScroller.start() }
+            }
+        }
+        verticalResumeFraction = 0
+        verticalResumeTarget = target
+        currentPage = target
+        startVerticalResume()
     }
 
     // MARK: - Exact resume (vertical)

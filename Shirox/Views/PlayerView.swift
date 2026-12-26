@@ -200,6 +200,9 @@ struct PlayerView: View {
     @AppStorage("autoNextEpisode") private var autoNextEpisode = true
     @AppStorage("watchedPercentage") private var watchedPercentage: Double = 90
     @AppStorage("playerLiquidGlass") private var playerLiquidGlass = true
+    @AppStorage(DetailLayoutSetting.fullScreenPlayerKey) private var fullScreenPlayer = true
+    /// The cover's colours, for the full-screen design.
+    @State private var artworkTint = ArtworkTint.neutral
     @AppStorage("speedBoostTolerance") private var speedBoostTolerance: Int = 10
     @AppStorage("playerHoldAction") private var playerHoldAction = "speed"
     @AppStorage("preferredQuality") private var preferredQuality: String = "auto"
@@ -282,6 +285,12 @@ struct PlayerView: View {
         #endif
     }
 
+    /// The iPhone's full-screen design: every control at the bottom, in the show's colours.
+    private var usesFullScreenDesign: Bool { fullScreenPlayer && DetailLayoutSetting.isPhone }
+
+    /// Held upright, the picture sits above the middle, clear of the controls.
+    private var liftsPicture: Bool { usesFullScreenDesign && !isFilled }
+
     @State private var isSpeedBoosted = false
     /// Space is down and may become a hold; a short press is play/pause.
     @State private var spaceHoldTask: Task<Void, Never>?
@@ -333,7 +342,8 @@ struct PlayerView: View {
                     imageUrl: currentContext?.imageUrl,
                     deviceName: castManager.currentDeviceName ?? "TV",
                     isReconnecting: castManager.outcome == .reconnecting,
-                    onDismiss: exitCastMode
+                    onDismiss: exitCastMode,
+                    leavesRoomForBar: usesFullScreenDesign
                 )
                 .tint(.red)
                 .ignoresSafeArea()
@@ -343,9 +353,12 @@ struct PlayerView: View {
                     // Filled, the picture covers the screen and there are no bars to light.
                     if ambientMode && !isFilled {
                         PlayerAmbientBackground(player: av.player, isPlaying: isPlaying)
+                    } else if usesFullScreenDesign {
+                        artworkGround
                     }
                     VideoLayerView(player: av.player, pipTrigger: pipTrigger,
                                    videoGravity: isFilled ? .resizeAspectFill : .resizeAspect)
+                        .modifier(UprightLift(isOn: liftsPicture))
                         .ignoresSafeArea()
                         .overlay { videoLoadingOverlay }
                 } else if let mpv = engine as? MPVEngine {
@@ -355,6 +368,7 @@ struct PlayerView: View {
                             .overlay { videoLoadingOverlay }
                     } else {
                         MPVVideoView(engine: mpv, filled: isFilled)
+                            .modifier(UprightLift(isOn: liftsPicture))
                             .ignoresSafeArea()
                             .overlay { videoLoadingOverlay }
                     }
@@ -374,6 +388,8 @@ struct PlayerView: View {
                 loadingViewPlaceholder
             }
 
+            artworkTintReader
+
             if engine != nil, !castManager.isConnected {
                 #if !os(tvOS)
                 if subtitleRoute == .assOverlay, let av = engine as? AVPlayerEngine, let assScript {
@@ -381,6 +397,7 @@ struct PlayerView: View {
                                      visible: subtitleSettings.enabled,
                                      delay: subtitleSettings.delaySeconds,
                                      fontScale: subtitleSettings.fontSize / 24)
+                        .modifier(UprightLift(isOn: liftsPicture))
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
                 }
@@ -392,7 +409,8 @@ struct PlayerView: View {
                         cues: subtitleRoute == .cues && !mpvOnExternalDisplay ? subtitleCues : [],
                         currentTime: clock.currentTime,
                         showControls: showControls,
-                        settings: subtitleSettings
+                        settings: subtitleSettings,
+                        controlsTop: subtitleFloor
                     )
                 }
                 .ignoresSafeArea()
@@ -431,7 +449,8 @@ struct PlayerView: View {
                     .allowsHitTesting(showControls)
             }
 
-            if !isLocked && controlsEnabled && !castManager.isConnected {
+            // The full-screen design has nothing in the middle to press.
+            if !isLocked && controlsEnabled && !castManager.isConnected && !usesFullScreenDesign {
                 playPauseButtonView
             }
 
@@ -444,17 +463,7 @@ struct PlayerView: View {
                 lockOverlayView
             }
 
-            // Hidden while locked: it's a seek like any other, and floated over the lock it let
-            // a stray touch jump the episode forward.
-            if let segment = activeSkipSegment, !isLocked, !castManager.isConnected, skip85ButtonFrame != .zero {
-                ZStack(alignment: .topLeading) {
-                    Color.clear
-                    PlayerSkipButton(segmentType: segment, onSkip: skipToSegmentEnd)
-                        .offset(x: skip85ButtonFrame.minX, y: skip85ButtonFrame.minY)
-                }
-                .ignoresSafeArea()
-                .allowsHitTesting(true)
-            }
+            skipSegmentLayer
 
             // Top-most modal: must sit above interactionLayer / controls so its
             // Retry button actually receives taps (the full-screen seek layer
@@ -1222,22 +1231,111 @@ struct PlayerView: View {
         .allowsHitTesting(false)
     }
 
+    /// The cover, never seen: read for its colours.
+    @ViewBuilder private var artworkTintReader: some View {
+        #if os(iOS)
+        if usesFullScreenDesign, let cover = currentContext?.imageUrl, !cover.isEmpty {
+            CachedAsyncImage(urlString: cover, onLoad: { image in
+                guard let cgImage = image.cgImage, let found = ArtworkTint(cgImage: cgImage) else { return }
+                withAnimation(.easeInOut(duration: 0.3)) { artworkTint = found }
+            })
+            .frame(width: 1, height: 1)
+            .opacity(0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        #endif
+    }
+
+    /// Hidden while locked: it's a seek like any other, and floated over the lock it let
+    /// a stray touch jump the episode forward.
+    @ViewBuilder private var skipSegmentLayer: some View {
+        if let segment = activeSkipSegment, !isLocked, !castManager.isConnected, skip85ButtonFrame != .zero {
+            if usesFullScreenDesign {
+                fullScreenSkipButton(segment)
+            } else {
+                ZStack(alignment: .topLeading) {
+                    Color.clear
+                    PlayerSkipButton(segmentType: segment, onSkip: skipToSegmentEnd)
+                        .offset(x: skip85ButtonFrame.minX, y: skip85ButtonFrame.minY)
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(true)
+            }
+        }
+    }
+
+    /// The show's colours around the picture on a phone held upright, where most of the screen is
+    /// bars. Black in the dark on its side. A gradient, as a blur redrawn under every frame of
+    /// the video warms the phone.
+    private var artworkGround: some View {
+        GeometryReader { geo in
+            let shade = artworkTint.shadeHSB
+            LinearGradient(colors: [Color(hue: shade.x, saturation: shade.y, brightness: shade.z * 1.7), artworkTint.shade],
+                           startPoint: .top, endPoint: .bottom)
+                .opacity(geo.size.width > geo.size.height ? 0 : 1)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    /// Darkens the top and bottom under the controls. The full-screen design's reaches further up
+    /// on its side, where its bar is taller; upright, its bar is on the show's colours, not the
+    /// picture.
+    private var controlsShade: some View {
+        GeometryReader { geo in
+            let upright = usesFullScreenDesign && geo.size.width < geo.size.height && !isFilled
+            LinearGradient(
+                stops: [
+                    .init(color: .black.opacity(upright ? 0.2 : 0.7), location: 0.0),
+                    .init(color: .clear, location: 0.35),
+                    .init(color: .clear, location: usesFullScreenDesign ? 0.4 : 0.65),
+                    .init(color: .black.opacity(upright ? 0.4 : usesFullScreenDesign ? 0.85 : 0.7), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
+
+    /// The controls' top for the subtitles: upright, over the skip button too, which is as wide
+    /// as they are there.
+    private var subtitleFloor: CGFloat? {
+        guard let bar = fullScreenBarHeight else { return nil }
+        let isUpright = skip85ButtonFrame.width < 500
+        return bar + (isUpright && activeSkipSegment != nil ? 58 : 0)
+    }
+
+    /// How far up the screen the full-screen design's bar reaches; nil in the usual design.
+    private var fullScreenBarHeight: CGFloat? {
+        #if os(iOS)
+        guard usesFullScreenDesign, skip85ButtonFrame != .zero,
+              let window = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows.first else { return nil }
+        return window.bounds.height - skip85ButtonFrame.minY
+        #else
+        return nil
+        #endif
+    }
+
+    /// Skip Intro on the right: over the bar while it shows, in the corner once it's gone.
+    private func fullScreenSkipButton(_ segment: SkipSegmentType) -> some View {
+        GeometryReader { geo in
+            let isLandscape = geo.size.width > geo.size.height
+            let layouts = calculateLayouts(geo: geo, isLandscape: isLandscape)
+            // Upright it's as wide as the subtitles, so it stays clear above them.
+            let corner = layouts.bottom + (isLandscape ? 8 : 76)
+            PlayerSkipButton(segmentType: segment, onSkip: skipToSegmentEnd, tint: artworkTint)
+                .padding(.trailing, max(24, layouts.horizontal))
+                .padding(.bottom, showControls ? (fullScreenBarHeight ?? 0) + 14 : corner)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        }
+        .ignoresSafeArea()
+    }
+
     @ViewBuilder
     private var controlsContent: some View {
         ZStack {
-            Rectangle()
-                .fill(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black.opacity(0.7), location: 0.0),
-                            .init(color: .clear, location: 0.35),
-                            .init(color: .clear, location: 0.65),
-                            .init(color: .black.opacity(0.7), location: 1.0)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
+            controlsShade
                 .ignoresSafeArea().allowsHitTesting(false)
                 .opacity(showControls ? 1 : 0)
 
@@ -1263,9 +1361,11 @@ struct PlayerView: View {
                 }
                 .padding(.horizontal, layouts.horizontal)
 
-                centerControls(size: geo.size)
-                    .opacity(showControls ? 1 : 0)
-                    .scaleEffect(showControls ? 1 : 0.96)
+                if !usesFullScreenDesign {
+                    centerControls(size: geo.size)
+                        .opacity(showControls ? 1 : 0)
+                        .scaleEffect(showControls ? 1 : 0.96)
+                }
             }
         }
     }
@@ -1361,7 +1461,9 @@ struct PlayerView: View {
             onInfo: castManager.isConnected ? nil : toggleVideoInfo,
             isInfoShown: showVideoInfo,
             topPadding: topPad,
-            isLandscape: isLandscape
+            isLandscape: isLandscape,
+            isFullScreenDesign: usesFullScreenDesign,
+            onMenuOpen: { overlayActive = true; hideTask?.cancel() }
         )
         .macPlayerControls(airPlay: macAirPlayPlayer, isPictureInPicture: macPictureInPicture)
         .buttonStyle(PressStyle(scale: 0.94))
@@ -1435,15 +1537,32 @@ struct PlayerView: View {
                 hasActiveSkipSegment: activeSkipSegment != nil,
                 skipSegments: skipSegments,
                 // Picture in Picture has no room for the title: the middle buttons sat on it.
-                episodeNumber: macPictureInPicture ? nil : currentContext?.episodeNumber,
+                episodeNumber: macPictureInPicture || castShowsTitle ? nil : currentContext?.episodeNumber,
                 tvdbEpisodeTitle: tvdbEpisodeTitle,
-                mediaTitle: macPictureInPicture ? nil : currentContext?.mediaTitle,
+                mediaTitle: macPictureInPicture || castShowsTitle ? nil : currentContext?.mediaTitle ?? (usesFullScreenDesign ? currentStream.title : nil),
                 isPortrait: !isLandscape,
                 buttonLimit: pipFit?.buttonLimit,
-                showsSkipButton: pipFit?.skipButton ?? true
+                showsSkipButton: pipFit?.skipButton ?? true,
+                fullScreen: fullScreenControls
             )
         }
         .buttonStyle(PressStyle(scale: 0.94))
+    }
+
+    /// Casting, the show's name is in the middle of the screen already.
+    private var castShowsTitle: Bool { usesFullScreenDesign && castManager.isConnected }
+
+    private var fullScreenControls: PlayerFullScreenControls? {
+        guard usesFullScreenDesign else { return nil }
+        return PlayerFullScreenControls(
+            tint: artworkTint,
+            isPlaying: isPlaying,
+            skipAmount: skipShort,
+            onBackward: { skip(by: -Double(skipShort)); scheduleHide() },
+            onPlayPause: { togglePlayPause() },
+            onForward: { skip(by: Double(skipShort)); scheduleHide() },
+            qualityLabel: hlsQualities.first { $0.bandwidth == selectedQualityBandwidth }?.label
+        )
     }
 
     /// What fits in the Mac's Picture in Picture window, by its size; nil out of it.
@@ -1545,11 +1664,11 @@ struct PlayerView: View {
             let uiInsets = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows.first?.safeAreaInsets ?? .zero
             let topPad: CGFloat = max(16, uiInsets.top + (isPad ? 16 : 8))
             let hSafe: CGFloat = isLandscape ? max(uiInsets.left, uiInsets.right) : 0
-            let hPad: CGFloat = max(16, hSafe) + (isPad ? 30 : 20)
+            let hPad: CGFloat = usesFullScreenDesign && isLandscape ? max(16, hSafe) : max(16, hSafe) + (isPad ? 30 : usesFullScreenDesign ? 8 : 20)
             VStack {
                 HStack {
                     Button(action: castManager.isConnected ? exitCastMode : handleDismiss) {
-                        IconView("xmark")
+                        IconView(usesFullScreenDesign ? "chevron.left" : "xmark")
                             .font(.system(size: isPad ? 24 : 18, weight: .semibold)).foregroundStyle(.white)
                             .frame(width: isPad ? 56 : 44, height: isPad ? 56 : 44)
                             .mediaGlassChrome(Circle(), enabled: playerLiquidGlass, off: Color.white.opacity(0.25))

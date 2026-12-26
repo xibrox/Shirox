@@ -51,6 +51,8 @@ struct PlayerBottomBar: View {
     var buttonLimit: Int?
     /// Off where the Picture in Picture window is too small for it beside the middle buttons.
     var showsSkipButton = true
+    /// The iPhone's full-screen design, which has the play buttons in this bar too.
+    var fullScreen: PlayerFullScreenControls?
     @AppStorage("playerLiquidGlass") private var playerLiquidGlass = true
 
     private var isPad: Bool {
@@ -64,6 +66,14 @@ struct PlayerBottomBar: View {
     private var isPortraitPhone: Bool { isPortrait && !isPad }
 
     var body: some View {
+        #if os(iOS)
+        if let fullScreen { fullScreenBar(fullScreen) } else { classicBar }
+        #else
+        classicBar
+        #endif
+    }
+
+    private var classicBar: some View {
         VStack(spacing: isPad ? 12 : 4) {
             // Episode info + action buttons row
             if isPortraitPhone {
@@ -162,12 +172,12 @@ struct PlayerBottomBar: View {
         )
     }
 
-    private enum GroupButton: CaseIterable {
+    enum GroupButton: CaseIterable {
         // Most useful first: what a small window keeps.
         case nextEpisode, subtitles, speed, audio, source, quality, fill
     }
 
-    private var shownButtons: Set<GroupButton> {
+    var shownButtons: Set<GroupButton> {
         let available = GroupButton.allCases.filter { button in
             switch button {
             case .nextEpisode: return onNextEpisodeTap != nil
@@ -268,7 +278,7 @@ struct PlayerBottomBar: View {
     private let speeds: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
 
     /// Compact label for the speed button (e.g. "1×", "1.25×").
-    private var speedLabel: String {
+    var speedLabel: String {
         Self.speedText(playbackSpeed) + "×"
     }
 
@@ -283,7 +293,7 @@ struct PlayerBottomBar: View {
     }
 
     /// Rows for the playback-speed menu (checkmark on the current rate).
-    private func speedMenuItems() -> [PlayerMenuItem] {
+    func speedMenuItems() -> [PlayerMenuItem] {
         speeds.map { speed in
             PlayerMenuItem(title: speedMenuLabel(speed), isOn: speed == playbackSpeed) { playbackSpeed = speed }
         }

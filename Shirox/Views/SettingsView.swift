@@ -887,6 +887,7 @@ struct PlayerSettingsView: View {
 
     @AppStorage("forceLandscape") private var forceLandscape = false
     @AppStorage("autoRotateForcedLandscape") private var autoRotateForcedLandscape = false
+    @AppStorage(DetailLayoutSetting.fullScreenPlayerKey) private var fullScreenPlayer = true
     @AppStorage("playerLiquidGlass") private var playerLiquidGlass = true
     @AppStorage("playerEngine") private var playerEngine = PlaybackEngineKind.native.rawValue
     @AppStorage("preferredQuality") private var preferredQuality: String = "auto"
@@ -907,6 +908,15 @@ struct PlayerSettingsView: View {
 
     var body: some View {
         SettingsList {
+            if DetailLayoutSetting.isPhone {
+                Section {
+                    Toggle("settings.new_player_design", isOn: $fullScreenPlayer)
+                        .switchTint()
+                } footer: {
+                    Text("settings.new_player_design_note")
+                }
+            }
+
             Section("settings.display_and_style") {
                 // A phone's: a Mac's player is a window.
                 #if !os(macOS)
@@ -1222,6 +1232,7 @@ struct SubtitleSettingsPage: View {
 
 #if !os(tvOS)
 struct ReaderSettingsView: View {
+    @AppStorage(DetailLayoutSetting.newReaderKey) private var newReader = true
     @AppStorage("readerLiquidGlass") private var readerLiquidGlass = true
     @AppStorage("readerPageCurl") private var readerPageCurl = true
     @AppStorage("readerPortraitOnly") private var readerPortraitOnly = false
@@ -1230,6 +1241,14 @@ struct ReaderSettingsView: View {
 
     var body: some View {
         SettingsList {
+            if DetailLayoutSetting.isPhone {
+                Section {
+                    Toggle("settings.new_reader_design", isOn: $newReader)
+                        .switchTint()
+                } footer: {
+                    Text("settings.new_reader_design_note")
+                }
+            }
             Section {
                 Toggle("settings.tap_sides_to_scroll_or", isOn: $tapZones)
                     .switchTint()

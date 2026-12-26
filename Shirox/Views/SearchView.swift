@@ -78,7 +78,7 @@ struct SearchView: View {
         NavigationStack {
             withModuleButton(
                 mainContent
-                    .fullScreenGrid(imageURL: resultImageURL, isActive: !isJellyfinModule)
+                    .fullScreenGrid(imageURL: resultImageURL)
                     .background(SearchActivationObserver { vm.clearResults() })
                     .navigationTitle("common.search")
             )

@@ -21,4 +21,19 @@ final class ReaderPageMappingTests: XCTestCase {
         // Overshot (at 80%, want 50%) -> scroll back up 300.
         XCTAssertEqual(ReaderPageMapping.offsetDelta(currentMinY: -800, height: 1000, fraction: 0.5), -300)
     }
+
+    // MARK: - The page line
+
+    #if os(iOS)
+    func testPageUnderTheFinger() {
+        XCTAssertEqual(ReaderPageLine.page(at: 0, count: 24, runsRightToLeft: false), 0)
+        XCTAssertEqual(ReaderPageLine.page(at: 1, count: 24, runsRightToLeft: false), 23)
+        // Page 1 is on the right in right-to-left reading.
+        XCTAssertEqual(ReaderPageLine.page(at: 1, count: 24, runsRightToLeft: true), 0)
+        // Past either end stays on the first or last page.
+        XCTAssertEqual(ReaderPageLine.page(at: -0.5, count: 24, runsRightToLeft: false), 0)
+        XCTAssertEqual(ReaderPageLine.page(at: 1.5, count: 24, runsRightToLeft: false), 23)
+        XCTAssertEqual(ReaderPageLine.page(at: 0.5, count: 1, runsRightToLeft: false), 0)
+    }
+    #endif
 }

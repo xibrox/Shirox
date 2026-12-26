@@ -32,7 +32,7 @@ struct PlayerCenterControls: View {
 
     /// Spelled out, so icon packs can see every one; a length SF Symbols has no number for
     /// gets the plain arrow.
-    private static func backwardSymbol(_ seconds: Double) -> String {
+    static func backwardSymbol(_ seconds: Double) -> String {
         switch Int(seconds) {
         case 5:  return "gobackward.5"
         case 10: return "gobackward.10"
@@ -42,7 +42,7 @@ struct PlayerCenterControls: View {
         }
     }
 
-    private static func forwardSymbol(_ seconds: Double) -> String {
+    static func forwardSymbol(_ seconds: Double) -> String {
         switch Int(seconds) {
         case 5:  return "goforward.5"
         case 10: return "goforward.10"

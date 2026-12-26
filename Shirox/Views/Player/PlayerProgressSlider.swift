@@ -9,6 +9,10 @@ struct PlayerProgressSlider: View {
     var onDragStart: (() -> Void)?
     var onDragChange: ((Double) -> Void)?
     var onDragEnd: (() -> Void)?
+    /// The played part's colour.
+    var accent = Color.white
+    /// The times beside the line instead of under it, where height is short.
+    var timesBesideLine = false
 
     @AppStorage("playerLiquidGlass") private var playerLiquidGlass = true
 
@@ -33,51 +37,64 @@ struct PlayerProgressSlider: View {
     private var barHeight: CGFloat { isDragging ? 9 : 7 }
 
     var body: some View {
-        VStack(spacing: 2) {
-            GeometryReader { geo in
-                segmentedTrack(in: geo)
-                    .frame(height: barHeight)
-                    .frame(maxHeight: .infinity, alignment: .center)
-                    .overlay {
-                        Color.clear
-                            .contentShape(Rectangle())
-                            #if !os(tvOS)
-                            .gesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { value in
-                                        if !isDragging {
-                                            dragStartX = value.startLocation.x
-                                            dragStartTime = currentTime
-                                            isDragging = true
-                                            onDragStart?()
-                                        }
-                                        let delta = (value.location.x - dragStartX) / geo.size.width * duration
-                                        dragTime = min(max(dragStartTime + delta, 0), duration)
-                                        onDragChange?(dragTime)
-                                    }
-                                    .onEnded { _ in
-                                        onSeek(dragTime)
-                                        isDragging = false
-                                        onDragEnd?()
-                                    }
-                            )
-                            #endif
+        Group {
+            if timesBesideLine {
+                HStack(spacing: 12) {
+                    Text(displayTime.playerTimeString).foregroundStyle(.white)
+                    line
+                    Text(duration.playerTimeString).foregroundStyle(.white.opacity(0.7))
+                }
+            } else {
+                VStack(spacing: 2) {
+                    line
+                    HStack {
+                        Text(displayTime.playerTimeString)
+                            .foregroundStyle(.white)
+                        Spacer()
+                        Text(duration.playerTimeString)
+                            .foregroundStyle(.white.opacity(0.6))
                     }
+                }
             }
-            .frame(height: 28)
-
-            HStack {
-                Text(displayTime.playerTimeString)
-                    .foregroundStyle(.white)
-                Spacer()
-                Text(duration.playerTimeString)
-                    .foregroundStyle(.white.opacity(0.6))
-            }
-            .font(.caption2)
-            .monospacedDigit()
         }
+        .font(.caption2)
+        .monospacedDigit()
         .scaleEffect(x: isDragging ? 1.04 : 1.0, y: isDragging ? 1.25 : 1.0, anchor: .center)
         .animation(.interactiveSpring(response: 0.3, dampingFraction: 0.7), value: isDragging)
+    }
+
+    private var line: some View {
+        GeometryReader { geo in
+            segmentedTrack(in: geo)
+                .frame(height: barHeight)
+                .frame(maxHeight: .infinity, alignment: .center)
+                .overlay {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        #if !os(tvOS)
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { value in
+                                    if !isDragging {
+                                        dragStartX = value.startLocation.x
+                                        dragStartTime = currentTime
+                                        isDragging = true
+                                        onDragStart?()
+                                    }
+                                    let delta = (value.location.x - dragStartX) / geo.size.width * duration
+                                    dragTime = min(max(dragStartTime + delta, 0), duration)
+                                    onDragChange?(dragTime)
+                                }
+                                .onEnded { _ in
+                                    onSeek(dragTime)
+                                    isDragging = false
+                                    onDragEnd?()
+                                }
+                        )
+                        #endif
+                }
+        }
+        .frame(height: 28)
     }
 
     // MARK: - Segmented rendering
@@ -117,7 +134,7 @@ struct PlayerProgressSlider: View {
                         .fill(Color.white.opacity(0.5))
                         .frame(width: subBarFill(L: L, R: R, value: buffered, subWidth: subWidth))
                     RoundedRectangle(cornerRadius: r)
-                        .fill(Color.white)
+                        .fill(accent)
                         .frame(width: subBarFill(L: L, R: R, value: progress, subWidth: subWidth))
                 }
                 .frame(width: subWidth, height: barHeight)

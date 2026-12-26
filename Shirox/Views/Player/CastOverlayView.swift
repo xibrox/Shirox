@@ -11,6 +11,22 @@ struct CastOverlayView: View {
     /// cast screen feel broken.
     var isReconnecting: Bool = false
     let onDismiss: () -> Void
+    /// The full-screen design's bar takes the lower part of a phone on its side.
+    var leavesRoomForBar = false
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
+
+    private var isShort: Bool {
+        #if os(iOS)
+        leavesRoomForBar && verticalSizeClass == .compact
+        #else
+        false
+        #endif
+    }
+
+    private var posterSize: CGSize { isShort ? CGSize(width: 74, height: 110) : CGSize(width: 160, height: 240) }
+
     @AppStorage("playerLiquidGlass") private var playerLiquidGlass = true
 
     var body: some View {
@@ -45,13 +61,13 @@ struct CastOverlayView: View {
                     AsyncImage(url: url) { phase in
                         if let img = phase.image {
                             img.resizable().scaledToFill()
-                                .frame(width: 160, height: 240)
+                                .frame(width: posterSize.width, height: posterSize.height)
                                 .clipShape(RoundedRectangle(cornerRadius: 12))
                                 .shadow(color: .black.opacity(0.5), radius: 12)
                         } else {
                             RoundedRectangle(cornerRadius: 12)
                                 .fill(Color.white.opacity(0.1))
-                                .frame(width: 160, height: 240)
+                                .frame(width: posterSize.width, height: posterSize.height)
                         }
                     }
                 }
@@ -91,6 +107,7 @@ struct CastOverlayView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 32)
+            .padding(.bottom, isShort ? 130 : 0)
 
             // // Dismiss button — respects safe area so it sits at the real top
             // Button(action: onDismiss) {

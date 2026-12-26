@@ -24,6 +24,22 @@ struct ModuleListView: View {
     @State private var showModuleImport = false
     /// The module whose script is open in the editor.
     @State private var editingScriptOf: ModuleDefinition?
+    #if os(iOS)
+    @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    /// The iPhone's full-screen design: the source in use large at the top on its own colours, the
+    /// others as bare rows. In the system's light or dark, like the rest of Settings.
+    private var usesFullScreen: Bool {
+        #if os(iOS)
+        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+        #else
+        false
+        #endif
+    }
+
+    private var sideMargin: CGFloat { usesFullScreen ? 24 : 16 }
 
     private static var localFilesBlurb: String {
         #if os(macOS) || targetEnvironment(macCatalyst)
@@ -38,115 +54,28 @@ struct ModuleListView: View {
 
     var body: some View {
         List {
+            if usesFullScreen {
+                Group {
+                    inUseHeader
+                    sourcesSection
+                    addModuleSection
+                    errorSections
+                    promoSections
+                }
+                #if !os(tvOS)
+                .listRowSeparator(.hidden)
+                .listSectionSeparator(.hidden)
+                #endif
+            } else {
                 addModuleSection
-
-                if !isLocalModuleInstalled {
-                    Section {
-                        localFilesPromoCard
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                #if !os(tvOS)
-                .listRowSeparator(.hidden)
-                #endif
-                }
-
-                if !isJellyfinModuleInstalled {
-                    Section {
-                        jellyfinPromoCard
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                #if !os(tvOS)
-                .listRowSeparator(.hidden)
-                #endif
-                }
-
-                if let error = addModuleError {
-                    Section {
-                        errorBanner(error)
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                #if !os(tvOS)
-                .listRowSeparator(.hidden)
-                #endif
-                }
-
-                // A failed add copies its message into `addModuleError` too — shown once, above.
-                if let error = moduleManager.errorMessage, error != addModuleError {
-                    Section {
-                        errorBanner(error)
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                #if !os(tvOS)
-                .listRowSeparator(.hidden)
-                #endif
-                }
-
-                Section {
-                    ForEach(ProviderType.userProviders, id: \.self) { type in
-                        builtInProviderRow(type)
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
-                    }
-                    // Home and Search from Simkl — offered while signed in, as its search needs the account.
-                    if simklAuth.isLoggedIn {
-                        builtInProviderRow(.simkl)
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
-                    }
-
-                    if moduleManager.modules.isEmpty {
-                        emptyModulesView
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
-                    } else {
-                        ForEach(moduleManager.modules) { module in
-                            moduleRow(module)
-                                .listRowInsets(EdgeInsets())
-                                .listRowBackground(Color.clear)
-                                .contextMenu {
-                                    seanimeDubAction(module)
-                                    shareModuleActions(module)
-                                    #if !os(tvOS)
-                                    Button {
-                                        editingScriptOf = module
-                                    } label: {
-                                        Label("modules.edit_script", icon: "chevron.left.forwardslash.chevron.right")
-                                    }
-                                    if #available(iOS 16.0, macOS 13.0, *), let files = ModuleShareFiles.urls(for: module) {
-                                        ShareLink(items: files) {
-                                            Label("modules.share_as_files", icon: "doc.on.doc")
-                                        }
-                                    }
-                                    #endif
-                                    Button {
-                                        Task { await moduleManager.check(module) }
-                                    } label: {
-                                        Label("modules.check_again", icon: "checkmark.shield")
-                                    }
-                                    .disabled(moduleManager.checking.contains(module.id))
-                                    Button(role: .destructive) {
-                                        removeModule(module)
-                                    } label: {
-                                        Label("common.remove", icon: "trash")
-                                    }
-                                }
-                        }
-                        .onMove(perform: moduleManager.moveModules)
-                    }
-                } header: {
-                    Text("modules.sources")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .textCase(.uppercase)
-                }
+                promoSections
+                errorSections
+                sourcesSection
             }
+        }
             .softScrollEdges()
             #if os(iOS)
-            .listStyle(.insetGrouped)
+            .modifier(ModuleListStyle(isPlain: usesFullScreen))
             #elseif !os(tvOS)
             .listStyle(.inset)
             #endif
@@ -266,6 +195,207 @@ struct ModuleListView: View {
         }
     }
 
+    @ViewBuilder private var promoSections: some View {
+        if !isLocalModuleInstalled {
+            Section {
+                if usesFullScreen {
+                    promoRow(icon: "folder.badge.plus", title: "modules.play_local_files", blurb: Text(Self.localFilesBlurb),
+                             isAdding: isAddingLocalModule, copyLink: copyLocalFilesURL, add: addLocalFilesModule)
+                } else {
+                    localFilesPromoCard
+                }
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            #if !os(tvOS)
+            .listRowSeparator(.hidden)
+            #endif
+        }
+
+        if !isJellyfinModuleInstalled {
+            Section {
+                if usesFullScreen {
+                    promoRow(icon: "server.rack", title: "modules.connect_jellyfin", blurb: Text("modules.stream_your_own_jellyfin_server"),
+                             isAdding: isAddingJellyfinModule, copyLink: copyJellyfinURL, add: addJellyfinModule)
+                } else {
+                    jellyfinPromoCard
+                }
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            #if !os(tvOS)
+            .listRowSeparator(.hidden)
+            #endif
+        }
+    }
+
+    @ViewBuilder private var errorSections: some View {
+        if let error = addModuleError {
+            Section {
+                errorBanner(error)
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            #if !os(tvOS)
+            .listRowSeparator(.hidden)
+            #endif
+        }
+
+        // A failed add copies its message into `addModuleError` too — shown once, above.
+        if let error = moduleManager.errorMessage, error != addModuleError {
+            Section {
+                errorBanner(error)
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            #if !os(tvOS)
+            .listRowSeparator(.hidden)
+            #endif
+        }
+    }
+
+    private var sourcesSection: some View {
+        Section {
+            ForEach(ProviderType.userProviders, id: \.self) { type in
+                builtInProviderRow(type)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
+            // Home and Search from Simkl — offered while signed in, as its search needs the account.
+            if simklAuth.isLoggedIn {
+                builtInProviderRow(.simkl)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
+
+            if moduleManager.modules.isEmpty {
+                emptyModulesView
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            } else {
+                ForEach(moduleManager.modules) { module in
+                    moduleRow(module)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .contextMenu {
+                            seanimeDubAction(module)
+                            shareModuleActions(module)
+                            #if !os(tvOS)
+                            Button {
+                                editingScriptOf = module
+                            } label: {
+                                Label("modules.edit_script", icon: "chevron.left.forwardslash.chevron.right")
+                            }
+                            if #available(iOS 16.0, macOS 13.0, *), let files = ModuleShareFiles.urls(for: module) {
+                                ShareLink(items: files) {
+                                    Label("modules.share_as_files", icon: "doc.on.doc")
+                                }
+                            }
+                            #endif
+                            Button {
+                                Task { await moduleManager.check(module) }
+                            } label: {
+                                Label("modules.check_again", icon: "checkmark.shield")
+                            }
+                            .disabled(moduleManager.checking.contains(module.id))
+                            Button(role: .destructive) {
+                                removeModule(module)
+                            } label: {
+                                Label("common.remove", icon: "trash")
+                            }
+                        }
+                }
+                .onMove(perform: moduleManager.moveModules)
+            }
+        } header: {
+            if usesFullScreen {
+                sectionTitle("modules.sources")
+            } else {
+                Text("modules.sources")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .textCase(.uppercase)
+            }
+        }
+    }
+
+    /// The source in use, as large as a show's title.
+    private var inUseHeader: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            inUseIcon
+                .frame(width: 84, height: 84)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(moduleManager.activeModule?.sourceName ?? chosenProvider.displayName)
+                    .font(.system(size: 38, weight: .heavy))
+                    .tracking(-1.1)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                    .accessibilityAddTraits(.isHeader)
+                if let module = moduleManager.activeModule {
+                    moduleFacts(module)
+                    checkStatus(module)
+                } else {
+                    Text(Self.blurb(of: chosenProvider))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 8)
+        // Up under the clock and gone by the rows below.
+        .background(alignment: .top) {
+            inUseIcon
+                .frame(width: 420, height: 420)
+                .blur(radius: 70)
+                .opacity(0.45)
+                .mask(LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .center, endPoint: .bottom))
+                .offset(y: -230)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .listRowInsets(EdgeInsets(top: 0, leading: sideMargin, bottom: 0, trailing: sideMargin))
+        .listRowBackground(Color.clear)
+        #if !os(tvOS)
+        .listRowSeparator(.hidden)
+        #endif
+        .animation(.easeInOut(duration: 0.3), value: moduleManager.activeModule?.id)
+    }
+
+    @ViewBuilder private var inUseIcon: some View {
+        if let module = moduleManager.activeModule {
+            CachedAsyncImage(urlString: module.iconUrl ?? "", base64String: module.iconData)
+        } else {
+            CachedAsyncImage(urlString: chosenProvider.iconURL)
+                .background(chosenProvider == .simkl ? Color.white : Color.clear)
+        }
+    }
+
+    /// The built-in source Home and Search use without a module.
+    private var chosenProvider: ProviderType {
+        discovery.usesSimkl ? .simkl : providerManager.orderedProviders.first?.providerType ?? .anilist
+    }
+
+    private static func blurb(of type: ProviderType) -> String {
+        type == .simkl ? String(localized: "modules.built_in_anime_shows_and") : String(localized: "modules.built_in_anime_metadata")
+    }
+
+    @ViewBuilder
+    private func sectionTitle(_ key: LocalizedStringKey) -> some View {
+        if usesFullScreen {
+            Text(key)
+                .font(.system(size: 22, weight: .heavy))
+                .tracking(-0.4)
+                .foregroundStyle(Color.primary)
+                .textCase(nil)
+                .padding(.leading, sideMargin - 20)
+                .padding(.top, 10)
+        } else {
+            Text(key)
+        }
+    }
+
     private struct EditingScript: Identifiable {
         let module: ModuleDefinition
         var id: String { module.id }
@@ -290,15 +420,18 @@ struct ModuleListView: View {
             switch moduleManager.checkResults[module.id] {
             case .passed:
                 Label("modules.works", icon: "checkmark.seal.fill")
+                    .labelStyle(CloseLabelStyle())
                     .font(.caption)
                     .foregroundStyle(.green)
             case .failed(let step, let reason):
                 Label("modules.failed \(step.label) \(reason)", icon: "exclamationmark.triangle.fill")
+                    .labelStyle(CloseLabelStyle())
                     .font(.caption)
                     .foregroundStyle(.orange)
                     .lineLimit(2)
             case .needsVerification:
                 Label("modules.asks_for_a_cloudflare_check", icon: "shield.lefthalf.filled")
+                    .labelStyle(CloseLabelStyle())
                     .font(.caption)
                     .foregroundStyle(.secondary)
             case .skipped, .none:
@@ -342,6 +475,7 @@ struct ModuleListView: View {
                     .accessibilityLabel("modules.paste_link")
                 }
             }
+            .modifier(AddModuleRow(isBare: usesFullScreen, margin: sideMargin, isField: true))
             #if !os(tvOS)
             Button {
                 showModuleImport = true
@@ -352,11 +486,48 @@ struct ModuleListView: View {
                     IconView("doc.badge.plus").foregroundStyle(.secondary)
                 }
             }
+            .modifier(AddModuleRow(isBare: usesFullScreen, margin: sideMargin, isField: false))
             #endif
         } header: {
-            Text("modules.add_module")
+            sectionTitle("modules.add_module")
         } footer: {
             Text("modules.paste_a_modules_json_link")
+                .padding(.leading, usesFullScreen ? sideMargin - 20 : 0)
+        }
+    }
+
+    // MARK: - Promos
+    /// A module of the app's own that isn't installed yet.
+    private func promoRow(icon: String, title: LocalizedStringKey, blurb: Text, isAdding: Bool,
+                          copyLink: @escaping () -> Void, add: @escaping () -> Void) -> some View {
+        HStack(spacing: 14) {
+            IconView(icon)
+                .font(.system(size: 20, weight: .semibold))
+                .frame(width: 44, height: 44)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline)
+                blurb
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Button(action: add) {
+                Group {
+                    if isAdding { ProgressView() } else { Text("modules.add").font(.system(size: 15, weight: .bold)) }
+                }
+                .padding(.horizontal, 18)
+                .frame(height: 36)
+                .background(Color.primary.opacity(0.1), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(isAdding)
+        }
+        .padding(.horizontal, sideMargin)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button(action: copyLink) { Label("modules.copy_link", icon: "link") }
         }
     }
 
@@ -563,7 +734,7 @@ struct ModuleListView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(type.displayName).font(.headline)
                     HStack(spacing: 6) {
-                        Text(type == .simkl ? String(localized: "modules.built_in_anime_shows_and") : String(localized: "modules.built_in_anime_metadata"))
+                        Text(Self.blurb(of: type))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         if isDown {
@@ -582,12 +753,12 @@ struct ModuleListView: View {
                         .font(.title3)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, sideMargin)
+            .padding(.vertical, usesFullScreen ? 9 : 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .background(
-                (isSelected && isChosen) ? Color.primary.opacity(0.08) : Color.black.opacity(0.001),
+                (isSelected && isChosen && !usesFullScreen) ? Color.primary.opacity(0.08) : Color.black.opacity(0.001),
                 in: RoundedRectangle(cornerRadius: 12)
             )
             .opacity(isDown ? 0.45 : 1.0)
@@ -599,6 +770,29 @@ struct ModuleListView: View {
     }
 
     // MARK: - Module Row
+    /// Its version, author and where it came from.
+    private func moduleFacts(_ module: ModuleDefinition) -> some View {
+        HStack(spacing: 6) {
+            Text("v\(module.version)").font(.caption).foregroundStyle(.secondary)
+            if let author = module.author, !author.name.isEmpty {
+                Text("·").font(.caption).foregroundStyle(.secondary)
+                Text(author.name).font(.caption).foregroundStyle(.secondary)
+            }
+            if module.isFromFile || module.isScriptEdited {
+                Text(module.isFromFile ? String(localized: "modules.file") : String(localized: "modules.edited"))
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(Color.secondary.opacity(0.15), in: Capsule())
+            }
+            if let badge = module.seanime != nil ? "Seanime" : module.ext?.kind.badge {
+                Text(badge)
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(Color.secondary.opacity(0.15), in: Capsule())
+            }
+        }
+    }
+
     private func moduleRow(_ module: ModuleDefinition) -> some View {
         let isActive = moduleManager.activeModule?.id == module.id
         return Button {
@@ -619,25 +813,7 @@ struct ModuleListView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(module.sourceName).font(.headline)
-                    HStack(spacing: 6) {
-                        Text("v\(module.version)").font(.caption).foregroundStyle(.secondary)
-                        if let author = module.author, !author.name.isEmpty {
-                            Text("·").font(.caption).foregroundStyle(.secondary)
-                            Text(author.name).font(.caption).foregroundStyle(.secondary)
-                        }
-                        if module.isFromFile || module.isScriptEdited {
-                            Text(module.isFromFile ? String(localized: "modules.file") : String(localized: "modules.edited"))
-                                .font(.caption2.weight(.semibold))
-                                .padding(.horizontal, 5).padding(.vertical, 1)
-                                .background(Color.secondary.opacity(0.15), in: Capsule())
-                        }
-                        if let badge = module.seanime != nil ? "Seanime" : module.ext?.kind.badge {
-                            Text(badge)
-                                .font(.caption2.weight(.semibold))
-                                .padding(.horizontal, 5).padding(.vertical, 1)
-                                .background(Color.secondary.opacity(0.15), in: Capsule())
-                        }
-                    }
+                    moduleFacts(module)
                     checkStatus(module)
                 }
                 Spacer()
@@ -647,11 +823,11 @@ struct ModuleListView: View {
                         .font(.title3)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, sideMargin)
+            .padding(.vertical, usesFullScreen ? 9 : 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .background(isActive ? Color.primary.opacity(0.08) : Color.black.opacity(0.001), in: RoundedRectangle(cornerRadius: 12))
+            .background(isActive && !usesFullScreen ? Color.primary.opacity(0.08) : Color.black.opacity(0.001), in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
         .contentShape(Rectangle())
@@ -863,6 +1039,54 @@ struct ModuleListView: View {
         #endif
     }
 }
+
+/// The ways to add a module, without the list's box around them in the full-screen design.
+private struct AddModuleRow: ViewModifier {
+    let isBare: Bool
+    let margin: CGFloat
+    let isField: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isBare {
+            content
+                .padding(.horizontal, isField ? 16 : 0)
+                .frame(minHeight: 50)
+                .background { if isField { Capsule().fill(Color.primary.opacity(0.08)) } }
+                .listRowInsets(EdgeInsets(top: 4, leading: margin, bottom: 4, trailing: margin))
+                .listRowBackground(Color.clear)
+        } else {
+            content
+        }
+    }
+}
+
+/// A list row's own label style sets the icon apart, wide enough for the largest icon in a list.
+private struct CloseLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+
+#if os(iOS)
+private struct ModuleListStyle: ViewModifier {
+    let isPlain: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if !isPlain {
+            content.listStyle(.insetGrouped)
+        } else if #available(iOS 17, *) {
+            content.listStyle(.grouped).listSectionSpacing(0)
+        } else {
+            content.listStyle(.grouped)
+        }
+    }
+}
+#endif
 
 /// The Done button of a sheet, left out rather than left empty elsewhere: from iOS 26 an
 /// empty item still draws its glass.

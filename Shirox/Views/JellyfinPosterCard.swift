@@ -7,13 +7,24 @@ struct JellyfinPosterCard: View {
     let item: JellyfinItem
     var aspect: CGFloat = 2.0 / 3.0
     var showProgress: Bool = false
+    @Environment(\.usesFullScreenGrid) private var isCompact
+
+    private var imageURL: String { JellyfinService.shared.imageURL(for: item)?.absoluteString ?? "" }
 
     var body: some View {
+        if isCompact {
+            CompactPosterCard(title: item.displayTitle) { CachedAsyncImage(urlString: imageURL) }
+        } else {
+            large
+        }
+    }
+
+    private var large: some View {
         Color.clear
             .aspectRatio(aspect, contentMode: .fit)
             .overlay(
                 ZStack {
-                    CachedAsyncImage(urlString: JellyfinService.shared.imageURL(for: item)?.absoluteString ?? "")
+                    CachedAsyncImage(urlString: imageURL)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                     LinearGradient(
@@ -60,14 +71,17 @@ struct JellyfinPosterCard: View {
 /// bar and a play glyph; an unwatched Next-Up item shows an "Up Next" label.
 struct JellyfinContinueCard: View {
     let item: JellyfinItem
+    /// On a show's own page: the episode's name instead of the show's, and a check once watched.
+    var onSeriesPage = false
 
     private var pct: Double { item.userData?.playedPercentage ?? 0 }
     private var isInProgress: Bool { pct > 1 }
     private var progress: Double { min(pct / 100.0, 1.0) }
-    private var title: String { item.seriesName ?? item.name }
+    private var title: String { onSeriesPage ? item.name : item.seriesName ?? item.name }
+    private var isWatched: Bool { onSeriesPage && item.userData?.played == true }
     private var episodeLabel: String {
         let ep = item.indexNumber.map { String(localized: "common.ep \($0)") } ?? (item.type == "Movie" ? String(localized: "common.movie") : "")
-        if isInProgress { return ep }
+        if isInProgress || onSeriesPage { return ep }
         return ep.isEmpty ? String(localized: "shared.up_next") : String(localized: "jellyfin.up_next \(ep)")
     }
 
@@ -88,8 +102,9 @@ struct JellyfinContinueCard: View {
                 )
                 .overlay(alignment: .bottomLeading) {
                     HStack(spacing: 4) {
-                        IconView(isInProgress ? "play.fill" : "arrow.right.circle.fill")
+                        IconView(isWatched ? "checkmark.circle.fill" : isInProgress || onSeriesPage ? "play.fill" : "arrow.right.circle.fill")
                             .font(.system(size: isInProgress ? 8 : 10, weight: .bold))
+                            .accessibilityLabel(isWatched ? Text("detail.watched") : Text(verbatim: ""))
                         Text(episodeLabel)
                             .font(.caption2.weight(isInProgress ? .medium : .bold))
                     }

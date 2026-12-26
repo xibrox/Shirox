@@ -8,6 +8,7 @@ struct JellyfinConnectView: View {
     @State private var isConnecting = false
     @State private var error: String?
     @State private var showGuide = false
+    @Environment(\.usesFullScreenGrid) private var isFullScreen
 
     private var fieldBackground: Color {
         #if os(iOS)
@@ -20,6 +21,80 @@ struct JellyfinConnectView: View {
     }
 
     var body: some View {
+        Group {
+            if isFullScreen { fullScreen } else { centered }
+        }
+        .sheet(isPresented: $showGuide) {
+            JellyfinSetupGuide()
+                .macSheetFrame()
+        }
+    }
+
+    /// The empty pages' look, a large title at the bottom left, with the form under it.
+    private var fullScreen: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("jellyfin.connect_to_jellyfin")
+                .font(.system(size: 38, weight: .heavy))
+                .tracking(-1.1)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 10) {
+                Group {
+                    field(String(localized: "jellyfin.server_placeholder"), text: $server)
+                    field(String(localized: "settings.username"), text: $username)
+                    secureField(String(localized: "settings.password"), text: $password)
+                }
+                #if !os(tvOS)
+                .textFieldStyle(.plain)
+                #endif
+                .font(.system(size: 17, weight: .medium))
+                .padding(.horizontal, 18)
+                .frame(height: 50)
+                .background(Color.white.opacity(0.12), in: Capsule())
+            }
+            if let error {
+                Text(error)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 20) {
+                Button(action: connect) {
+                    HStack(spacing: 8) {
+                        if isConnecting { ProgressView().tint(.black) }
+                        Text(isConnecting ? "jellyfin.connecting" as LocalizedStringKey : "jellyfin.connect")
+                    }
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 28)
+                    .frame(height: 50)
+                    .background(Color.white.opacity(canConnect ? 1 : 0.4), in: Capsule())
+                }
+                .disabled(!canConnect)
+                Button { showGuide = true } label: {
+                    Text("jellyfin.how_do_i_set_this")
+                        .font(.system(size: 15, weight: .bold))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .foregroundStyle(.white)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        .background {
+            IconView("server.rack")
+                .font(.system(size: 200, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.1))
+                .offset(y: -150)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var canConnect: Bool { !isConnecting && !server.isEmpty && !username.isEmpty }
+
+    private var centered: some View {
         VStack(spacing: 18) {
             IconView("server.rack")
                 .font(.system(size: 48))
@@ -28,9 +103,14 @@ struct JellyfinConnectView: View {
                 .font(.headline)
 
             VStack(spacing: 10) {
-                field(String(localized: "jellyfin.server_placeholder"), text: $server)
-                field(String(localized: "settings.username"), text: $username)
-                secureField(String(localized: "settings.password"), text: $password)
+                Group {
+                    field(String(localized: "jellyfin.server_placeholder"), text: $server)
+                    field(String(localized: "settings.username"), text: $username)
+                    secureField(String(localized: "settings.password"), text: $password)
+                }
+                #if !os(tvOS)
+                .textFieldStyle(.roundedBorder)
+                #endif
             }
 
             if let error {
@@ -53,7 +133,7 @@ struct JellyfinConnectView: View {
                 .foregroundStyle(fieldBackground)
             }
             .buttonStyle(.plain)
-            .disabled(isConnecting || server.isEmpty || username.isEmpty)
+            .disabled(!canConnect)
 
             Button {
                 showGuide = true
@@ -66,17 +146,10 @@ struct JellyfinConnectView: View {
         }
         .padding(28)
         .frame(maxWidth: 460)
-        .sheet(isPresented: $showGuide) {
-            JellyfinSetupGuide()
-                .macSheetFrame()
-        }
     }
 
     private func field(_ prompt: String, text: Binding<String>) -> some View {
         TextField(prompt, text: text)
-            #if !os(tvOS)
-            .textFieldStyle(.roundedBorder)
-            #endif
             .autocorrectionDisabled()
             #if os(iOS)
             .textInputAutocapitalization(.never)
@@ -85,9 +158,6 @@ struct JellyfinConnectView: View {
 
     private func secureField(_ prompt: String, text: Binding<String>) -> some View {
         SecureField(prompt, text: text)
-            #if !os(tvOS)
-            .textFieldStyle(.roundedBorder)
-            #endif
     }
 
     private func connect() {

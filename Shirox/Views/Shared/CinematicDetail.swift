@@ -10,6 +10,10 @@ enum DetailLayoutSetting {
     /// An iPhone's Home, detail pages and Library: on by default; off brings back the banner,
     /// the poster-and-list pages and the list.
     static let fullScreenKey = "fullScreenLayout"
+    /// The player's own switch, apart from the pages'.
+    static let fullScreenPlayerKey = "fullScreenPlayer"
+    /// The manga reader's.
+    static let newReaderKey = "newMangaReader"
     /// Upcoming as a calendar, on by default; off steps through this week a day at a time.
     static let scheduleCalendarKey = "scheduleCalendar"
 
@@ -32,6 +36,15 @@ enum DetailLayoutSetting {
         return true
         #elseif os(iOS)
         return UIDevice.current.userInterfaceIdiom != .phone && horizontalSizeClass == .regular
+        #else
+        return false
+        #endif
+    }
+
+    /// The new player and reader are an iPhone's, whichever way it's held.
+    static var isPhone: Bool {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        return UIDevice.current.userInterfaceIdiom == .phone
         #else
         return false
         #endif

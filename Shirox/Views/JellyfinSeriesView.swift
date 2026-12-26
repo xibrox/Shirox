@@ -8,8 +8,113 @@ struct JellyfinSeriesView: View {
     @State private var episodes: [JellyfinItem] = []
     @State private var isLoading = false
     @State private var error: String?
+    #if os(iOS)
+    @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
 
     var body: some View {
+        page
+            .task { await loadSeasons() }
+    }
+
+    @ViewBuilder private var page: some View {
+        #if os(iOS)
+        if DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass) {
+            fullScreenPage
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackgroundHidden()
+                .modifier(DarkBars(isActive: true))
+                .scrollAwareNavTitle(series.name)
+        } else {
+            listPage
+        }
+        #else
+        listPage
+        #endif
+    }
+
+    #if os(iOS)
+    /// The episode to watch now: the one stopped in, else the first not seen yet.
+    private var nextEpisode: JellyfinItem? {
+        episodes.first { ($0.userData?.playedPercentage ?? 0) > 1 && $0.userData?.played != true }
+            ?? episodes.first { $0.userData?.played != true }
+            ?? episodes.first
+    }
+
+    private var fullScreenPage: some View {
+        FullScreenDetail(
+            title: series.name,
+            imageURL: JellyfinService.shared.imageURL(for: series, maxHeight: 1_400)?.absoluteString ?? "",
+            space: "jellyfinSeries"
+        ) {
+            if let next = nextEpisode {
+                Button { play(next) } label: {
+                    HStack(spacing: 10) {
+                        IconView("play.fill").font(.system(size: 13, weight: .bold))
+                        Text(next.indexNumber.map { String(localized: "detail.watch_ep \($0)") } ?? String(localized: "shared.play"))
+                            .font(.system(size: 15, weight: .bold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .watchCapsule()
+                }
+                .pressable()
+                .disabled(isLoading)
+            }
+        } content: {
+            if !seasons.isEmpty {
+                FullScreenTabs(tabs: seasons.enumerated().map { (id: $0.offset, title: $0.element.name) },
+                               selection: Binding(get: { seasons.firstIndex { $0.id == selectedSeason?.id } ?? 0 },
+                                                  set: { select(seasons[$0]) })) { EmptyView() }
+            }
+            if let error {
+                HStack(spacing: 14) {
+                    Text(error).foregroundStyle(.white.opacity(0.8))
+                    Button("common.retry") { retry() }.font(.system(size: 15, weight: .bold))
+                }
+                .font(.system(size: 15, weight: .medium))
+                .padding(.horizontal, FullScreenMetrics.margin)
+            } else if isLoading {
+                ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+            } else {
+                episodeShelf
+            }
+        }
+        .ignoresSafeArea(edges: .top)
+    }
+
+    private var episodeShelf: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 14) {
+                ForEach(episodes) { episode in
+                    Button { play(episode) } label: {
+                        JellyfinContinueCard(item: episode, onSeriesPage: true)
+                            .frame(width: FullScreenMetrics.episodeCardWidth)
+                    }
+                    .pressable()
+                }
+            }
+            .padding(.horizontal, FullScreenMetrics.margin)
+        }
+    }
+
+    private func retry() {
+        Task {
+            if let selectedSeason { await loadEpisodes(selectedSeason) } else { await loadSeasons() }
+        }
+    }
+    #endif
+
+    private func play(_ episode: JellyfinItem) {
+        Task { await JellyfinPlaybackCoordinator.shared.play(item: episode) }
+    }
+
+    private func select(_ season: JellyfinItem) {
+        selectedSeason = season
+        Task { await loadEpisodes(season) }
+    }
+
+    private var listPage: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 if seasons.count > 1 {
@@ -17,8 +122,7 @@ struct JellyfinSeriesView: View {
                         HStack(spacing: 8) {
                             ForEach(seasons) { season in
                                 Button {
-                                    selectedSeason = season
-                                    Task { await loadEpisodes(season) }
+                                    select(season)
                                 } label: {
                                     Text(season.name)
                                         .font(.subheadline.weight(.medium))
@@ -40,7 +144,7 @@ struct JellyfinSeriesView: View {
                     Text(error).font(.caption).foregroundStyle(.red).padding(.top, 40)
                 } else {
                     ForEach(episodes) { ep in
-                        Button { Task { await JellyfinPlaybackCoordinator.shared.play(item: ep) } } label: {
+                        Button { play(ep) } label: {
                             episodeRow(ep)
                         }
                         .buttonStyle(.plain)
@@ -54,7 +158,6 @@ struct JellyfinSeriesView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .task { await loadSeasons() }
     }
 
     private func episodeRow(_ ep: JellyfinItem) -> some View {
@@ -97,8 +200,12 @@ struct JellyfinSeriesView: View {
     private func loadEpisodes(_ season: JellyfinItem) async {
         isLoading = true; error = nil
         do {
-            episodes = try await JellyfinService.shared.episodes(seriesId: series.id, seasonId: season.id)
+            let loaded = try await JellyfinService.shared.episodes(seriesId: series.id, seasonId: season.id)
+            // Another season was picked meanwhile; its own load goes on.
+            guard selectedSeason?.id == season.id else { return }
+            episodes = loaded
         } catch {
+            guard selectedSeason?.id == season.id else { return }
             self.error = String(localized: "jellyfin.couldnt_load_episodes")
         }
         isLoading = false
