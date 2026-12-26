@@ -32,7 +32,7 @@
           "date": "2026-12-26",
           "localizedDescription": "Modules: add one with the + at the top, however long the list is. The list is grouped into Pinned, Shirox, Anime and Manga, with a filter, and a search field once you have more than eight. Swipe a module or hold it to pin it. Pinned modules come first when you choose a source for an episode, and manga modules are no longer listed there.\n\nJellyfin: once you are signed in, your server has its own tab on Home, and its matches show above the results in Search and when you press Watch, whichever module is in use. Connect it in Settings › Providers.\n\nSimkl: on iPhone, shows have the same sideways episode cards as anime, starting at your next episode.\n\nFaster: editing a module's script no longer lags, with long scripts typing is several times faster, and typing a module's link no longer redraws the whole list.\n\nFixes: some videos that other players open, such as MP4 files named .mkv, failed with \"unrecognized file format\" and now play. Titles in Search are no longer cut off at the first letter. The hard line under the top buttons on iPhone is gone. A failed proxy check shows the port as it is.",
           "downloadURL": "https://github.com/xibrox/Shirox/releases/download/latest/Shirox.ipa",
-          "size": 28056959,
+          "size": 28131845,
           "minOSVersion": "15.0"
         },
         {
