@@ -360,7 +360,7 @@ struct NetworkDiagnostics {
             return NetworkCheck(title: title, outcome: .passed,
                                 detail: String(localized: "settings.sites_see_answered_in \(address) \(Self.milliseconds(since: start))"))
         } catch {
-            let through = proxyInUse == server ? String(localized: "settings.through \(server.host) \(server.port)") : ""
+            let through = proxyInUse == server ? String(localized: "settings.through \(server.host) \(String(server.port))") : ""
             return NetworkCheck(title: title, outcome: .failed, detail: through + Self.describe(error))
         }
     }

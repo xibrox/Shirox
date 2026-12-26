@@ -242,22 +242,7 @@ struct ModuleListView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     if moduleManager.modules.count > 8 {
-                        HStack(spacing: 8) {
-                            IconView("magnifyingglass").foregroundStyle(.secondary)
-                            TextField("modules.find_a_module", text: $query)
-                                .textFieldStyle(.plain)
-                                .autocorrectionDisabled()
-                            if !query.isEmpty {
-                                Button { query = "" } label: {
-                                    IconView("xmark.circle.fill").foregroundStyle(.secondary)
-                                }
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel("common.reset")
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .frame(height: 40)
-                        .background(Color.primary.opacity(0.08), in: Capsule())
+                        ModuleFindField(query: $query)
                     }
                 }
                 .padding(.horizontal, sideMargin)
@@ -875,3 +860,37 @@ enum ModuleShareFiles {
     }
 }
 #endif
+
+/// The search field over the modules. It keeps what is typed to itself until typing pauses: the page
+/// draws every module again for a new search, which a slow phone can't do for each letter.
+private struct ModuleFindField: View {
+    @Binding var query: String
+    @State private var text = ""
+
+    var body: some View {
+        HStack(spacing: 8) {
+            IconView("magnifyingglass").foregroundStyle(.secondary)
+            TextField("modules.find_a_module", text: $text)
+                .textFieldStyle(.plain)
+                .autocorrectionDisabled()
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                    query = ""
+                } label: {
+                    IconView("xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("common.reset")
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 40)
+        .background(Color.primary.opacity(0.08), in: Capsule())
+        .onAppear { text = query }
+        .task(id: text) {
+            guard text != query, (try? await Task.sleep(nanoseconds: 300_000_000)) != nil else { return }
+            query = text
+        }
+    }
+}

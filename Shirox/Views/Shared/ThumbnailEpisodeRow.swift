@@ -453,9 +453,9 @@ struct ThumbnailEpisodeRow: View {
         }
     }
 
-    /// Formats an Anira `airdate` ("yyyy-MM-dd") into "MMM d, yyyy" (e.g. "Oct 3, 2002"),
-    /// or nil when absent/unparseable. Uses en_US_POSIX + UTC for deterministic output.
-    static func formattedAirdate(_ raw: String?) -> String? {
+    /// Formats an Anira `airdate` ("yyyy-MM-dd") the way `locale` writes a date (e.g. "Oct 3, 2002"),
+    /// or nil when absent/unparseable. In UTC, so the day never shifts.
+    static func formattedAirdate(_ raw: String?, locale: Locale = .current) -> String? {
         guard let raw, !raw.isEmpty else { return nil }
         let input = DateFormatter()
         input.locale = Locale(identifier: "en_US_POSIX")
@@ -463,6 +463,7 @@ struct ThumbnailEpisodeRow: View {
         input.dateFormat = "yyyy-MM-dd"
         guard let date = input.date(from: raw) else { return nil }
         let output = DateFormatter()
+        output.locale = locale
         output.timeZone = TimeZone(identifier: "UTC")
         // "Mar 4, 2025" in English, the reader's own order elsewhere.
         output.setLocalizedDateFormatFromTemplate("MMMdyyyy")

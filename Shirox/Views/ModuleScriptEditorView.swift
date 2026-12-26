@@ -12,8 +12,7 @@ struct ModuleScriptEditorView: View {
     @EnvironmentObject private var moduleManager: ModuleManager
     @Environment(\.dismiss) private var dismiss
 
-    @State private var text = ""
-    @State private var saved = ""
+    @StateObject private var script = CodeBuffer()
     @State private var loaded = false
     @State private var confirmPaste = false
     @State private var confirmImport = false
@@ -25,14 +24,14 @@ struct ModuleScriptEditorView: View {
     @State private var problem: String?
 
     private var module: ModuleDefinition? { moduleManager.modules.first { $0.id == moduleID } }
-    private var isDirty: Bool { loaded && text != saved }
+    private var isDirty: Bool { script.isEdited }
 
     var body: some View {
         VStack(spacing: 0) {
             if let module, module.isScriptEdited {
                 editedBanner
             }
-            CodeTextEditor(text: $text)
+            CodeTextEditor(buffer: script)
             footer
         }
         .navigationTitle(module?.sourceName ?? String(localized: "modules.script"))
@@ -64,12 +63,12 @@ struct ModuleScriptEditorView: View {
                     }
                     Divider()
                     Button {
-                        Clipboard.copy(text)
+                        Clipboard.copy(script.text)
                     } label: {
                         Label("modules.copy_all", icon: "doc.on.doc")
                     }
                     if #available(iOS 16.0, macOS 13.0, *) {
-                        ShareLink(item: text) {
+                        ShareLink(item: script.text) {
                             Label("modules.share_script", icon: "square.and.arrow.up")
                         }
                     }
@@ -88,8 +87,7 @@ struct ModuleScriptEditorView: View {
         }
         .onAppear {
             guard !loaded else { return }
-            text = module?.scriptContent ?? ""
-            saved = text
+            script.open(module?.scriptContent ?? "")
             loaded = true
         }
         .confirmationDialog("modules.replace_the_whole_script", isPresented: $confirmPaste, titleVisibility: .visible) {
@@ -152,7 +150,7 @@ struct ModuleScriptEditorView: View {
 
     private var footer: some View {
         HStack {
-            Text("modules.lines \(lineCount) \(ByteCountFormatter.string(fromByteCount: Int64(text.utf8.count), countStyle: .file))")
+            Text("modules.lines \(script.lines) \(ByteCountFormatter.string(fromByteCount: Int64(script.bytes), countStyle: .file))")
             Spacer()
             if isReverting {
                 ProgressView().scaleEffect(0.7)
@@ -167,31 +165,27 @@ struct ModuleScriptEditorView: View {
         .background(.regularMaterial)
     }
 
-    private var lineCount: Int {
-        text.isEmpty ? 0 : text.reduce(into: 1) { if $1 == "\n" { $0 += 1 } }
-    }
-
     private func pasteClipboard() {
         guard let pasted = Clipboard.string, !pasted.isEmpty else {
             problem = String(localized: "modules.theres_no_text_on_the")
             return
         }
-        text = pasted
+        script.replace(with: pasted)
     }
 
     private func importScript(from url: URL) {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url),
-              let script = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+              let imported = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
             problem = "\(url.lastPathComponent) couldn't be read as text."
             return
         }
-        text = script
+        script.replace(with: imported)
     }
 
     private func save() {
-        if let error = ModuleFileImport.syntaxError(in: text) {
+        if let error = ModuleFileImport.syntaxError(in: script.text) {
             syntaxError = error
         } else {
             commit()
@@ -199,8 +193,7 @@ struct ModuleScriptEditorView: View {
     }
 
     private func commit() {
-        moduleManager.saveScript(text, for: moduleID)
-        saved = text
+        moduleManager.saveScript(script.text, for: moduleID)
         #if os(iOS)
         ToastManager.shared.show(message: String(localized: "modules.script_saved"), type: .info)
         #endif
@@ -213,136 +206,11 @@ struct ModuleScriptEditorView: View {
             let ok = await moduleManager.revertScript(for: moduleID)
             isReverting = false
             if ok {
-                text = module?.scriptContent ?? ""
-                saved = text
+                script.open(module?.scriptContent ?? "")
             } else {
                 problem = String(localized: "modules.the_original_script_couldnt_be")
             }
         }
     }
 }
-
-// MARK: - Code text view
-
-/// Plain monospaced text with every typing aid off: smart quotes and dashes would turn `"` and
-/// `--` into characters JavaScript can't read. Coloured as VS Code colours JavaScript, a moment
-/// after typing stops.
-#if os(iOS)
-struct CodeTextEditor: UIViewRepresentable {
-    @Binding var text: String
-
-    static let font = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
-
-    func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
-        view.font = Self.font
-        view.autocorrectionType = .no
-        view.autocapitalizationType = .none
-        view.spellCheckingType = .no
-        view.smartQuotesType = .no
-        view.smartDashesType = .no
-        view.smartInsertDeleteType = .no
-        view.keyboardType = .asciiCapable
-        view.alwaysBounceVertical = true
-        view.keyboardDismissMode = .interactive
-        view.textContainerInset = UIEdgeInsets(top: 12, left: 8, bottom: 12, right: 8)
-        view.backgroundColor = .systemBackground
-        view.delegate = context.coordinator
-        view.text = text
-        context.coordinator.highlight(view)
-        return view
-    }
-
-    func updateUIView(_ view: UITextView, context: Context) {
-        if view.text != text {
-            view.text = text
-            context.coordinator.highlight(view)
-        }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
-
-    final class Coordinator: NSObject, UITextViewDelegate {
-        var text: Binding<String>
-        private var pending: DispatchWorkItem?
-        init(text: Binding<String>) { self.text = text }
-
-        func textViewDidChange(_ view: UITextView) {
-            text.wrappedValue = view.text
-            view.typingAttributes = [.font: CodeTextEditor.font, .foregroundColor: UIColor.label]
-            pending?.cancel()
-            let work = DispatchWorkItem { [weak self, weak view] in
-                guard let self, let view else { return }
-                self.highlight(view)
-            }
-            pending = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
-        }
-
-        func highlight(_ view: UITextView) {
-            JavaScriptHighlighter.apply(to: view.textStorage, font: CodeTextEditor.font)
-            view.typingAttributes = [.font: CodeTextEditor.font, .foregroundColor: UIColor.label]
-        }
-    }
-}
-#elseif os(macOS)
-struct CodeTextEditor: NSViewRepresentable {
-    @Binding var text: String
-
-    static let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
-        guard let view = scroll.documentView as? NSTextView else { return scroll }
-        view.font = Self.font
-        view.isAutomaticQuoteSubstitutionEnabled = false
-        view.isAutomaticDashSubstitutionEnabled = false
-        view.isAutomaticTextReplacementEnabled = false
-        view.isAutomaticSpellingCorrectionEnabled = false
-        view.isContinuousSpellCheckingEnabled = false
-        view.isGrammarCheckingEnabled = false
-        view.isRichText = false
-        view.allowsUndo = true
-        view.textContainerInset = NSSize(width: 6, height: 10)
-        view.delegate = context.coordinator
-        view.string = text
-        context.coordinator.highlight(view)
-        return scroll
-    }
-
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let view = scroll.documentView as? NSTextView else { return }
-        if view.string != text {
-            view.string = text
-            context.coordinator.highlight(view)
-        }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
-
-    final class Coordinator: NSObject, NSTextViewDelegate {
-        var text: Binding<String>
-        private var pending: DispatchWorkItem?
-        init(text: Binding<String>) { self.text = text }
-
-        func textDidChange(_ note: Notification) {
-            guard let view = note.object as? NSTextView else { return }
-            text.wrappedValue = view.string
-            pending?.cancel()
-            let work = DispatchWorkItem { [weak self, weak view] in
-                guard let self, let view else { return }
-                self.highlight(view)
-            }
-            pending = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
-        }
-
-        func highlight(_ view: NSTextView) {
-            guard let storage = view.textStorage else { return }
-            JavaScriptHighlighter.apply(to: storage, font: CodeTextEditor.font)
-            view.typingAttributes = [.font: CodeTextEditor.font, .foregroundColor: NSColor.textColor]
-        }
-    }
-}
-#endif
 #endif

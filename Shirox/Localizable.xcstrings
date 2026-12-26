@@ -101451,91 +101451,91 @@
         }
       }
     },
-    "settings.through %@ %u" : {
+    "settings.through %@ %@" : {
       "comment" : "AdvancedNetwork",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Über %1$@:%2$u: "
+            "value" : "Über %1$@:%2$@: "
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Through %1$@:%2$u: "
+            "value" : "Through %1$@:%2$@: "
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A través de %1$@:%2$u: "
+            "value" : "A través de %1$@:%2$@: "
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Via %1$@:%2$u : "
+            "value" : "Via %1$@:%2$@ : "
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Melalui %1$@:%2$u: "
+            "value" : "Melalui %1$@:%2$@: "
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tramite %1$@:%2$u: "
+            "value" : "Tramite %1$@:%2$@: "
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@:%2$u経由: "
+            "value" : "%1$@:%2$@経由: "
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Przez %1$@:%2$u: "
+            "value" : "Przez %1$@:%2$@: "
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Via %1$@:%2$u: "
+            "value" : "Via %1$@:%2$@: "
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Через %1$@:%2$u: "
+            "value" : "Через %1$@:%2$@: "
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ผ่าน %1$@:%2$u: "
+            "value" : "ผ่าน %1$@:%2$@: "
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@:%2$u üzerinden: "
+            "value" : "%1$@:%2$@ üzerinden: "
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qua %1$@:%2$u: "
+            "value" : "Qua %1$@:%2$@: "
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通过 %1$@:%2$u："
+            "value" : "通过 %1$@:%2$@："
           }
         }
       }

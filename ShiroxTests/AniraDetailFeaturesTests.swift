@@ -53,8 +53,10 @@ final class AniraDetailFeaturesTests: XCTestCase {
     // MARK: - Airdate formatting
 
     func testFormattedAirdate() {
-        XCTAssertEqual(ThumbnailEpisodeRow.formattedAirdate("2002-10-03"), "Oct 3, 2002")
-        XCTAssertEqual(ThumbnailEpisodeRow.formattedAirdate("2024-01-05"), "Jan 5, 2024")
+        let american = Locale(identifier: "en_US")
+        XCTAssertEqual(ThumbnailEpisodeRow.formattedAirdate("2002-10-03", locale: american), "Oct 3, 2002")
+        XCTAssertEqual(ThumbnailEpisodeRow.formattedAirdate("2024-01-05", locale: american), "Jan 5, 2024")
+        XCTAssertEqual(ThumbnailEpisodeRow.formattedAirdate("2024-01-05", locale: Locale(identifier: "de_DE")), "5. Jan. 2024")
         XCTAssertNil(ThumbnailEpisodeRow.formattedAirdate(nil))
         XCTAssertNil(ThumbnailEpisodeRow.formattedAirdate(""))
         XCTAssertNil(ThumbnailEpisodeRow.formattedAirdate("not-a-date"))

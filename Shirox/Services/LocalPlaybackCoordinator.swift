@@ -180,10 +180,16 @@ final class LocalPlaybackCoordinator: ObservableObject {
     /// `videoURL` is a persistent imports-directory copy (from playPickedVideo/resolveImport) or,
     /// as a legacy fallback, a scoped URL from resolveBookmark.
     func launch(videoURL: URL, subtitle: SubtitleTrack?, resumeFrom: Double?) {
-        let handle = register(videoURL)
         let title = Self.displayTitle(for: videoURL)
 
         Task { @MainActor in
+            let ownCopy = importName(for: videoURL) != nil
+            let imports = Self.importsDirectory
+            // Off the main thread, as it reads the file.
+            let videoURL = await Task.detached(priority: .userInitiated) {
+                Self.openable(videoURL, isOwnCopy: ownCopy, imports: imports)
+            }.value
+            let handle = register(videoURL)
             // Run the JS bridge: the module echoes the handle back as a stream result.
             var playURL = videoURL
             // A Mac plays the file where it lies; there's no handle to hand through a module.
@@ -237,6 +243,27 @@ final class LocalPlaybackCoordinator: ObservableObject {
             // is mid-dismiss). Wait for the dismissal to finish first.
             try? await Task.sleep(nanoseconds: 350_000_000)
             PlayerPresenter.shared.presentPlayer(stream: stream, context: context)
+        }
+    }
+
+    /// `url`, or a copy of it, without the broken label that keeps FFmpeg from opening the file.
+    /// Only our own copy is ever changed: a file of the user's gets one first, which on the same
+    /// disk takes no extra space.
+    nonisolated static func openable(_ url: URL, isOwnCopy: Bool, imports: URL) -> URL {
+        let labels = MP4Repair.brokenLabels(in: url)
+        guard !labels.isEmpty else { return url }
+        do {
+            var copy = url
+            if !isOwnCopy {
+                copy = imports.appendingPathComponent(UUID().uuidString + "-" + url.lastPathComponent)
+                try FileManager.default.copyItem(at: url, to: copy)
+            }
+            try MP4Repair.hide(labels, in: copy)
+            Logger.shared.log("[Local] hid \(labels.count) broken 'kind' label(s) FFmpeg can't read", type: "Stream")
+            return copy
+        } catch {
+            Logger.shared.log("[Local] couldn't repair the file: \(error)", type: "Error")
+            return url
         }
     }
 

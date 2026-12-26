@@ -342,16 +342,15 @@ struct ModuleImportView: View {
 /// The import form's script, typed or pasted.
 private struct ScriptDraftView: View {
     @Binding var script: String
-    @State private var text = ""
+    @StateObject private var buffer = CodeBuffer()
     @State private var loaded = false
     @State private var confirmPaste = false
     @State private var syntaxError: String?
-    @State private var check: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(spacing: 0) {
-            CodeTextEditor(text: $text)
+            CodeTextEditor(buffer: buffer)
             if let syntaxError {
                 Label(syntaxError, icon: "exclamationmark.triangle.fill")
                     .font(.caption)
@@ -369,14 +368,14 @@ private struct ScriptDraftView: View {
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 Button {
-                    if text.isEmpty { paste() } else { confirmPaste = true }
+                    if buffer.text.isEmpty { paste() } else { confirmPaste = true }
                 } label: {
                     Label("modules.paste", icon: "doc.on.clipboard")
                 }
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("common.done") {
-                    script = text
+                    script = buffer.text
                     dismiss()
                 }
             }
@@ -384,16 +383,12 @@ private struct ScriptDraftView: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            text = script
+            buffer.open(script)
         }
-        .onChangeOf(text) { newValue in
-            // Checked once typing pauses, not on every key of a long script.
-            check?.cancel()
-            check = Task {
-                try? await Task.sleep(nanoseconds: 600_000_000)
-                guard !Task.isCancelled else { return }
-                syntaxError = newValue.isEmpty ? nil : ModuleFileImport.syntaxError(in: newValue)
-            }
+        // Checked once typing pauses, not on every key of a long script.
+        .onChangeOf(buffer.revision) { _ in
+            let text = buffer.text
+            syntaxError = text.isEmpty ? nil : ModuleFileImport.syntaxError(in: text)
         }
         .confirmationDialog("modules.replace_the_whole_script", isPresented: $confirmPaste, titleVisibility: .visible) {
             Button("modules.delete_all_and_paste", role: .destructive, action: paste)
@@ -404,7 +399,7 @@ private struct ScriptDraftView: View {
     }
 
     private func paste() {
-        if let pasted = Clipboard.string, !pasted.isEmpty { text = pasted }
+        if let pasted = Clipboard.string, !pasted.isEmpty { buffer.replace(with: pasted) }
     }
 }
 
