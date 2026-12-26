@@ -308,6 +308,34 @@ extension View {
     }
 }
 
+/// The blur behind the clock and a header once a page scrolls under them, ending softly.
+struct HeaderBlur: View {
+    /// How far it reaches past the header, fading out.
+    static let fade: CGFloat = 28
+    var tint = Color.clear
+
+    #if os(iOS)
+    /// The height of the clock's area.
+    static var windowTopInset: CGFloat {
+        let windows = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows
+        return (windows?.first(where: \.isKeyWindow) ?? windows?.first)?.safeAreaInsets.top ?? 0
+    }
+    #endif
+
+    var body: some View {
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .overlay(tint)
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: Self.fade)
+                }
+            }
+    }
+}
+
 private struct ScrollAwareNavTitle: ViewModifier {
     let title: String
 
@@ -329,10 +357,7 @@ private struct ScrollAwareNavTitle: ViewModifier {
     @State private var heroTitleBottom: CGFloat = .greatestFiniteMagnitude
     @State private var pageShade: Color?
 
-    private var topInset: CGFloat {
-        let windows = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows
-        return (windows?.first(where: \.isKeyWindow) ?? windows?.first)?.safeAreaInsets.top ?? 0
-    }
+    private var topInset: CGFloat { HeaderBlur.windowTopInset }
 
     /// 0 while the hero title is clear of the bar, 1 once it is fully behind it.
     private var progress: CGFloat {
@@ -372,14 +397,13 @@ private struct ScrollAwareNavTitle: ViewModifier {
                     })
             }
             .onPreferenceChange(TitleWidthKey.self) { titleWidth = $0 }
-            .overlay { placedTitle }
+            .overlay { placedTitle.opacity(progress) }
             // Re-measured each time the title starts to fade in, which is when it matters.
             .background(NavBarGapProbe(isActive: progress > 0) { barGap = $0 })
             .padding(.top, topInset)
-            .background(backdrop)
-            // Driven straight off scroll position, so it needs no animation of its own:
-            // the fade already tracks the finger.
-            .opacity(progress)
+            // Driven straight off scroll position, so it needs no animation of its own: the fade
+            // already tracks the finger. On each part, as fading the whole bar stopped the blur.
+            .background(backdrop.opacity(progress))
     }
 
     private var titleText: some View {
@@ -418,13 +442,10 @@ private struct ScrollAwareNavTitle: ViewModifier {
     @ViewBuilder
     private var backdrop: some View {
         if let pageShade {
-            // Hides the text scrolling under the clock and the title, and ends softly.
-            VStack(spacing: 0) {
-                pageShade
-                LinearGradient(colors: [pageShade, pageShade.opacity(0)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 28)
-            }
-            .padding(.bottom, -28)
+            // Blurs what scrolls under the clock and the title, with a little of the page's colour.
+            HeaderBlur(tint: pageShade.opacity(0.35))
+                .padding(.bottom, -HeaderBlur.fade)
+                .environment(\.colorScheme, .dark)
         } else {
             fallbackBackdrop
         }

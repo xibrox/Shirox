@@ -288,7 +288,9 @@ struct DetailView: View {
                 }
             }
         } content: {
-            FullScreenTabs(tabs: hasEpisodes ? tabs : Array(tabs.dropFirst()), selection: tab) { EmptyView() }
+            FullScreenTabs(tabs: hasEpisodes ? tabs : Array(tabs.dropFirst()), selection: tab) {
+                if tab.wrappedValue == 0 { episodeOptions(detail: detail) }
+            }
             Group {
                 switch tab.wrappedValue {
                 case 0: episodesSection(detail: detail)
@@ -303,6 +305,20 @@ struct DetailView: View {
             }
             .padding(.horizontal, FullScreenMetrics.margin - 16)
         }
+    }
+
+    /// The order of the episodes, and starting the show over.
+    @ViewBuilder
+    private func episodeOptions(detail: MediaDetail) -> some View {
+        let downloaded = showsOfflineEpisodes(detail) ? offlineSnapshot : nil
+        if continueWatching.hasProgress(aniListID: downloaded?.aniListID ?? vm.aniListID ?? aniListID,
+                                        moduleId: downloaded?.moduleId ?? effectiveModuleId,
+                                        mediaTitle: downloaded?.mediaTitle ?? detail.title) {
+            FullScreenOptionButton(icon: "arrow.counterclockwise", label: String(localized: "detail.reset_progress")) { showResetConfirmation = true }
+        }
+        FullScreenOptionButton(icon: "arrow.up", label: isReversed ? String(localized: "detail.newest_episodes_first_show_oldest")
+                                                                   : String(localized: "detail.oldest_episodes_first_show_newest"),
+                               turned: isReversed) { isReversed.toggle() }
     }
     #endif
 
@@ -1674,82 +1690,8 @@ struct DetailView: View {
         let visibleEpisodes = isMultiSeason ? seasons[min(selectedSeason, seasons.count - 1)] : detail.episodes
 
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center) {
-                HStack(spacing: 8) {
-                    // On the full-screen page the tab says it.
-                    if !usesFullScreen {
-                        Text("common.episodes")
-                            .font(.title3.weight(.bold))
-                    }
-                    #if !os(tvOS)
-                    if !isSelectionMode {
-                        Text("\(detail.episodes.count)")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(platformBackground)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Color.primary, in: Capsule())
-                    }
-                    #else
-                    Text("\(detail.episodes.count)")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(platformBackground)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Color.primary, in: Capsule())
-                    #endif
-                }
-                Spacer()
-                
-                // Sort Toggle
-                Button {
-                    isReversed.toggle()
-                } label: {
-                    IconView("arrow.up")
-                        .font(.system(size: 16, weight: .bold))
-                        .rotationEffect(.degrees(isReversed ? 180 : 0))
-                        .animation(.spring(response: 0.35, dampingFraction: 0.7), value: isReversed)
-                        .foregroundStyle(.primary)
-                        .frame(width: 42, height: 42)
-                        .background(.ultraThinMaterial, in: Circle())
-                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
-                }
-                .pressable()
-                .help(isReversed ? String(localized: "detail.newest_episodes_first_show_oldest") : String(localized: "detail.oldest_episodes_first_show_newest"))
-                .padding(.trailing, 4)
-
-                #if !os(tvOS)
-                if !isSelectionMode {
-                    if continueWatching.hasProgress(aniListID: vm.aniListID ?? aniListID, moduleId: effectiveModuleId, mediaTitle: detail.title) {
-                        Button {
-                            showResetConfirmation = true
-                        } label: {
-                            IconView("arrow.counterclockwise")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(.primary)
-                                .frame(width: 42, height: 42)
-                                .background(.ultraThinMaterial, in: Circle())
-                                .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
-                        }
-                        .pressable()
-                    }
-                }
-                #else
-                if continueWatching.hasProgress(aniListID: vm.aniListID ?? aniListID, moduleId: effectiveModuleId, mediaTitle: detail.title) {
-                    Button {
-                        showResetConfirmation = true
-                    } label: {
-                        IconView("arrow.counterclockwise")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 42, height: 42)
-                            .background(.ultraThinMaterial, in: Circle())
-                            .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
-                    }
-                    .pressable()
-                }
-                #endif
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
+            // On the full-screen page the tab says it, with the buttons beside it.
+            if !usesFullScreen { onlineEpisodesHeader(detail: detail) }
 
             // Season Menu and Range Menu
             if isMultiSeason || visibleEpisodes.count > 100 {
@@ -1963,99 +1905,271 @@ struct DetailView: View {
                     ContinueWatchingManager.episodeRuns(detail.episodes).flatMap { run in run.map { ($0.href, run) } },
                     uniquingKeysWith: { first, _ in first })
 
-                LazyVStack(spacing: 8) {
-                    ForEach(displayedEpisodes) { episode in
-                        let epNum = Int(episode.number)
-                        let numberIsAmbiguous = (episodeNumberCounts[epNum] ?? 0) > 1
-                        #if !os(tvOS)
-                        let sel = isSelectionMode
-                        let selected = selectedEpisodeNumbers.contains(epNum)
-                        ModuleEpisodeRowContainer(
-                            episode: episode,
-                            mediaTitle: detail.title,
-                            moduleId: effectiveModuleId,
-                            itemImage: posterURL,
-                            totalEpisodes: detail.episodes.isEmpty ? nil : detail.episodes.count,
-                            detailHref: vm.detailHref,
-                            aniListID: vm.aniListID ?? aniListID,
-                            aniListProgress: existingEntry?.progress,
-                            aniListStatus: existingEntry?.status,
-                            isAiring: vm.aniListMedia.map { $0.status == "RELEASING" },
-                            numberIsAmbiguous: numberIsAmbiguous,
-                            showUsesHrefTracking: showUsesHrefTracking,
-                            seasonEpisodes: runByHref[episode.href],
-                            onTap: sel ? {
-                                // Block selecting an in-progress download — nothing useful
-                                // to do with it from the batch bar. Completed downloads
-                                // can be selected for batch delete; non-downloaded for
-                                // batch download.
-                                let state = DownloadManager.shared.downloadItem(
-                                    forEpisodeHref: episode.href,
-                                    aniListID: vm.aniListID ?? aniListID,
-                                    moduleId: effectiveModuleId,
-                                    mediaTitle: detail.title,
-                                    episodeNumber: epNum
-                                )?.state
-
-                                if state == .downloading || state == .pending {
-                                    return
-                                }
-
-                                if selectedEpisodeNumbers.contains(epNum) {
-                                    selectedEpisodeNumbers.remove(epNum)
-                                } else {
-                                    selectedEpisodeNumbers.insert(epNum)
-                                }
-                            } : { tapEpisode(episode) },
-                            onDownload: sel ? nil : {
-                                vm.loadDownloadStreams(for: episode)
-                            },
-                            onTryOtherStream: { vm.loadStreams(for: episode) },
-                            isSelectionMode: sel,
-                            isSelected: selected
-                        )
-                        #else
-                        ModuleEpisodeRowContainer(
-                            episode: episode,
-                            mediaTitle: detail.title,
-                            moduleId: effectiveModuleId,
-                            itemImage: posterURL,
-                            totalEpisodes: detail.episodes.isEmpty ? nil : detail.episodes.count,
-                            detailHref: vm.detailHref,
-                            aniListID: vm.aniListID ?? aniListID,
-                            aniListProgress: existingEntry?.progress,
-                            aniListStatus: existingEntry?.status,
-                            isAiring: vm.aniListMedia.map { $0.status == "RELEASING" },
-                            numberIsAmbiguous: numberIsAmbiguous,
-                            showUsesHrefTracking: showUsesHrefTracking,
-                            seasonEpisodes: runByHref[episode.href],
-                            onTap: { tapEpisode(episode) },
-                            onTryOtherStream: { vm.loadStreams(for: episode) }
-                        )
-                        #endif
-                    }
+                let item = { (episode: EpisodeLink, style: ThumbnailEpisodeRow.Style) in
+                    onlineEpisode(episode, detail: detail,
+                                  numberIsAmbiguous: (episodeNumberCounts[Int(episode.number)] ?? 0) > 1,
+                                  showUsesHrefTracking: showUsesHrefTracking,
+                                  seasonEpisodes: runByHref[episode.href], style: style)
                 }
-                .padding(.horizontal, 16)
+                // Without a match on AniList there are no pictures or titles, only numbers: a list.
+                if usesFullScreen, (vm.aniListID ?? aniListID) != nil {
+                    #if os(iOS)
+                    let resume = continueWatchingItem(for: detail)
+                    episodeCards(displayedEpisodes, initialIndex: resume.flatMap { resume in
+                        displayedEpisodes.firstIndex { resume.matchesEpisode(number: Int($0.number), href: $0.href) }
+                    }) { item($0, .card) }
+                    // Another season or range starts the row over; another order keeps its place.
+                    .id([selectedSeason, selectedRangeIndex])
+                    #endif
+                } else {
+                    LazyVStack(spacing: 8) {
+                        ForEach(displayedEpisodes) { item($0, .row) }
+                    }
+                    .padding(.horizontal, 16)
+                }
             }
         }
     }
 
-    #if !os(tvOS)
     @ViewBuilder
-    private func offlineEpisodesSection(detail: MediaDetail, snapshot: DownloadedMediaSnapshot) -> some View {
-        let dm = DownloadManager.shared
+    private func onlineEpisode(_ episode: EpisodeLink, detail: MediaDetail, numberIsAmbiguous: Bool, showUsesHrefTracking: Bool,
+                               seasonEpisodes: [EpisodeLink]?, style: ThumbnailEpisodeRow.Style) -> some View {
+        let epNum = Int(episode.number)
+        #if !os(tvOS)
+        let sel = isSelectionMode
+        let selected = selectedEpisodeNumbers.contains(epNum)
+        ModuleEpisodeRowContainer(
+            episode: episode,
+            mediaTitle: detail.title,
+            moduleId: effectiveModuleId,
+            itemImage: posterURL,
+            totalEpisodes: detail.episodes.isEmpty ? nil : detail.episodes.count,
+            detailHref: vm.detailHref,
+            aniListID: vm.aniListID ?? aniListID,
+            aniListProgress: existingEntry?.progress,
+            aniListStatus: existingEntry?.status,
+            isAiring: vm.aniListMedia.map { $0.status == "RELEASING" },
+            numberIsAmbiguous: numberIsAmbiguous,
+            showUsesHrefTracking: showUsesHrefTracking,
+            seasonEpisodes: seasonEpisodes,
+            onTap: sel ? {
+                // Block selecting an in-progress download — nothing useful
+                // to do with it from the batch bar. Completed downloads
+                // can be selected for batch delete; non-downloaded for
+                // batch download.
+                let state = DownloadManager.shared.downloadItem(
+                    forEpisodeHref: episode.href,
+                    aniListID: vm.aniListID ?? aniListID,
+                    moduleId: effectiveModuleId,
+                    mediaTitle: detail.title,
+                    episodeNumber: epNum
+                )?.state
+
+                if state == .downloading || state == .pending {
+                    return
+                }
+
+                if selectedEpisodeNumbers.contains(epNum) {
+                    selectedEpisodeNumbers.remove(epNum)
+                } else {
+                    selectedEpisodeNumbers.insert(epNum)
+                }
+            } : { tapEpisode(episode) },
+            onDownload: sel ? nil : {
+                vm.loadDownloadStreams(for: episode)
+            },
+            onTryOtherStream: { vm.loadStreams(for: episode) },
+            isSelectionMode: sel,
+            isSelected: selected,
+            style: style
+        )
+        #else
+        ModuleEpisodeRowContainer(
+            episode: episode,
+            mediaTitle: detail.title,
+            moduleId: effectiveModuleId,
+            itemImage: posterURL,
+            totalEpisodes: detail.episodes.isEmpty ? nil : detail.episodes.count,
+            detailHref: vm.detailHref,
+            aniListID: vm.aniListID ?? aniListID,
+            aniListProgress: existingEntry?.progress,
+            aniListStatus: existingEntry?.status,
+            isAiring: vm.aniListMedia.map { $0.status == "RELEASING" },
+            numberIsAmbiguous: numberIsAmbiguous,
+            showUsesHrefTracking: showUsesHrefTracking,
+            seasonEpisodes: seasonEpisodes,
+            onTap: { tapEpisode(episode) },
+            onTryOtherStream: { vm.loadStreams(for: episode) }
+        )
+        #endif
+    }
+
+    private func onlineEpisodesHeader(detail: MediaDetail) -> some View {
+        HStack(alignment: .center) {
+            HStack(spacing: 8) {
+                Text("common.episodes")
+                    .font(.title3.weight(.bold))
+                #if !os(tvOS)
+                if !isSelectionMode {
+                    Text("\(detail.episodes.count)")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(platformBackground)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Color.primary, in: Capsule())
+                }
+                #else
+                Text("\(detail.episodes.count)")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(platformBackground)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Color.primary, in: Capsule())
+                #endif
+            }
+            Spacer()
+
+            // Sort Toggle
+            Button {
+                isReversed.toggle()
+            } label: {
+                IconView("arrow.up")
+                    .font(.system(size: 16, weight: .bold))
+                    .rotationEffect(.degrees(isReversed ? 180 : 0))
+                    .animation(.spring(response: 0.35, dampingFraction: 0.7), value: isReversed)
+                    .foregroundStyle(.primary)
+                    .frame(width: 42, height: 42)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
+            }
+            .pressable()
+            .help(isReversed ? String(localized: "detail.newest_episodes_first_show_oldest") : String(localized: "detail.oldest_episodes_first_show_newest"))
+            .padding(.trailing, 4)
+
+            #if !os(tvOS)
+            if !isSelectionMode {
+                if continueWatching.hasProgress(aniListID: vm.aniListID ?? aniListID, moduleId: effectiveModuleId, mediaTitle: detail.title) {
+                    Button {
+                        showResetConfirmation = true
+                    } label: {
+                        IconView("arrow.counterclockwise")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 42, height: 42)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
+                    }
+                    .pressable()
+                }
+            }
+            #else
+            if continueWatching.hasProgress(aniListID: vm.aniListID ?? aniListID, moduleId: effectiveModuleId, mediaTitle: detail.title) {
+                Button {
+                    showResetConfirmation = true
+                } label: {
+                    IconView("arrow.counterclockwise")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 42, height: 42)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
+                }
+                .pressable()
+            }
+            #endif
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+    }
+
+    #if os(iOS)
+    /// The full-screen page's episodes: the same row of cards as on a tracked show's page.
+    private func episodeCards<Item: Identifiable, Card: View>(_ items: [Item], initialIndex: Int?,
+                                                              @ViewBuilder card: @escaping (Item) -> Card) -> some View {
+        CinematicShelf(items: items, initialIndex: initialIndex) { item in
+            card(item).frame(width: FullScreenMetrics.episodeCardWidth)
+        }
+        // From edge to edge, past the margin the page gives its lists.
+        .padding(.horizontal, 16 - FullScreenMetrics.margin)
+    }
+    #endif
+
+    #if !os(tvOS)
+    private func offlineRows(_ items: [DownloadItem], detail: MediaDetail, snapshot: DownloadedMediaSnapshot) -> some View {
+        LazyVStack(spacing: 8) {
+            ForEach(items, id: \.id) { offlineEpisode($0, detail: detail, snapshot: snapshot, style: .row) }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private func offlineEpisode(_ downloadItem: DownloadItem, detail: MediaDetail, snapshot: DownloadedMediaSnapshot,
+                                style: ThumbnailEpisodeRow.Style) -> some View {
         let store = DownloadedMediaSnapshotStore.shared
+        let epNum = downloadItem.episodeNumber
+        let epSnap = snapshot.episodes[epNum]
+        let thumbnailURLString: String? = epSnap?.thumbnailFile.map {
+            store.localFileURL(in: snapshot, relative: $0).absoluteString
+        }
+        let displayTitle = epSnap?.title ?? downloadItem.episodeTitle
+        let progressValue: Double? = offlineProgress(for: epNum, href: downloadItem.episodeHref, snapshot: snapshot)
+        let isSel = selectedEpisodeNumbers.contains(epNum)
 
-        let completed = dm.items
-            .filter { $0.mediaTitle == snapshot.mediaTitle && $0.moduleId == snapshot.moduleId && $0.state == .completed }
-            .sorted { $0.episodeNumber < $1.episodeNumber }
-        let sorted = isReversed ? completed.reversed() : completed
+        return ThumbnailEpisodeRow(
+            number: epNum,
+            thumbnail: thumbnailURLString,
+            title: displayTitle,
+            progress: progressValue,
+            onTap: {
+                if isSelectionMode {
+                    if selectedEpisodeNumbers.contains(epNum) {
+                        selectedEpisodeNumbers.remove(epNum)
+                    } else {
+                        selectedEpisodeNumbers.insert(epNum)
+                    }
+                } else {
+                    playDownloaded(downloadItem)
+                }
+            },
+            onMarkWatched: {
+                markDownloaded(downloadItem, watched: true, snapshot: snapshot, detail: detail)
+            },
+            onMarkUnwatched: {
+                markDownloaded(downloadItem, watched: false, snapshot: snapshot, detail: detail)
+            },
+            onResetProgress: {
+                ContinueWatchingManager.shared.resetEpisodeProgress(
+                    aniListID: snapshot.aniListID,
+                    moduleId: snapshot.moduleId,
+                    mediaTitle: snapshot.mediaTitle,
+                    episodeNumber: epNum,
+                    episodeHref: downloadItem.episodeHref
+                )
+            },
+            onDeleteDownload: {
+                DownloadManager.shared.remove(downloadItem)
+            },
+            downloadedFile: DownloadManager.shared.fileURL(for: downloadItem),
+            isSelectionMode: isSelectionMode,
+            isSelected: isSel,
+            downloadState: .completed,
+            style: style
+        )
+    }
 
-        VStack(alignment: .leading, spacing: 12) {
+    @ViewBuilder
+    private func offlineEpisodesHeader(_ snapshot: DownloadedMediaSnapshot, count: Int) -> some View {
+        if usesFullScreen {
+            // The order and the reset are beside the tabs.
+            HStack(spacing: 8) {
+                Text("detail.downloaded_episodes")
+                Text("\(count)").monospacedDigit().opacity(0.6)
+            }
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.85))
+            .padding(.horizontal, 16)
+        } else {
             HStack(alignment: .center) {
                 HStack(spacing: 8) {
                     Text("detail.downloaded_episodes").font(.title3.weight(.bold))
-                    Text("\(completed.count)")
+                    Text("\(count)")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(platformBackground)
                         .padding(.horizontal, 8).padding(.vertical, 3)
@@ -2095,6 +2209,20 @@ struct DetailView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
+        }
+    }
+
+    @ViewBuilder
+    private func offlineEpisodesSection(detail: MediaDetail, snapshot: DownloadedMediaSnapshot) -> some View {
+        let dm = DownloadManager.shared
+
+        let completed = dm.items
+            .filter { $0.mediaTitle == snapshot.mediaTitle && $0.moduleId == snapshot.moduleId && $0.state == .completed }
+            .sorted { $0.episodeNumber < $1.episodeNumber }
+        let sorted = isReversed ? completed.reversed() : completed
+
+        VStack(alignment: .leading, spacing: 12) {
+            offlineEpisodesHeader(snapshot, count: completed.count)
 
             // Selection bar — visible only when selection mode is on. Lets the user batch-
             // delete downloaded episodes.
@@ -2145,59 +2273,18 @@ struct DetailView: View {
                 }
                 .frame(maxWidth: .infinity).padding(.top, 40)
             } else {
-                LazyVStack(spacing: 8) {
-                    ForEach(sorted, id: \.id) { downloadItem in
-                        let epNum = downloadItem.episodeNumber
-                        let epSnap = snapshot.episodes[epNum]
-                        let thumbnailURLString: String? = epSnap?.thumbnailFile.map {
-                            store.localFileURL(in: snapshot, relative: $0).absoluteString
-                        }
-                        let displayTitle = epSnap?.title ?? downloadItem.episodeTitle
-                        let progressValue: Double? = offlineProgress(for: epNum, href: downloadItem.episodeHref, snapshot: snapshot)
-                        let isSel = selectedEpisodeNumbers.contains(epNum)
-
-                        ThumbnailEpisodeRow(
-                            number: epNum,
-                            thumbnail: thumbnailURLString,
-                            title: displayTitle,
-                            progress: progressValue,
-                            onTap: {
-                                if isSelectionMode {
-                                    if selectedEpisodeNumbers.contains(epNum) {
-                                        selectedEpisodeNumbers.remove(epNum)
-                                    } else {
-                                        selectedEpisodeNumbers.insert(epNum)
-                                    }
-                                } else {
-                                    playDownloaded(downloadItem)
-                                }
-                            },
-                            onMarkWatched: {
-                                markDownloaded(downloadItem, watched: true, snapshot: snapshot, detail: detail)
-                            },
-                            onMarkUnwatched: {
-                                markDownloaded(downloadItem, watched: false, snapshot: snapshot, detail: detail)
-                            },
-                            onResetProgress: {
-                                ContinueWatchingManager.shared.resetEpisodeProgress(
-                                    aniListID: snapshot.aniListID,
-                                    moduleId: snapshot.moduleId,
-                                    mediaTitle: snapshot.mediaTitle,
-                                    episodeNumber: epNum,
-                                    episodeHref: downloadItem.episodeHref
-                                )
-                            },
-                            onDeleteDownload: {
-                                DownloadManager.shared.remove(downloadItem)
-                            },
-                            downloadedFile: DownloadManager.shared.fileURL(for: downloadItem),
-                            isSelectionMode: isSelectionMode,
-                            isSelected: isSel,
-                            downloadState: .completed
-                        )
-                    }
+                #if os(iOS)
+                if usesFullScreen {
+                    // Opens on the first unwatched one.
+                    episodeCards(sorted, initialIndex: sorted.firstIndex {
+                        (offlineProgress(for: $0.episodeNumber, href: $0.episodeHref, snapshot: snapshot) ?? 0) < 0.9
+                    }) { offlineEpisode($0, detail: detail, snapshot: snapshot, style: .card) }
+                } else {
+                    offlineRows(sorted, detail: detail, snapshot: snapshot)
                 }
-                .padding(.horizontal, 16)
+                #else
+                offlineRows(sorted, detail: detail, snapshot: snapshot)
+                #endif
             }
         }
         .alert(
@@ -2374,6 +2461,7 @@ private struct ModuleEpisodeRowContainer: View {
     var onTryOtherStream: (() -> Void)?
     var isSelectionMode: Bool = false
     var isSelected: Bool = false
+    var style: ThumbnailEpisodeRow.Style = .row
     @ObservedObject private var continueWatching = ContinueWatchingManager.shared
 
     #if !os(tvOS)
@@ -2542,7 +2630,8 @@ private struct ModuleEpisodeRowContainer: View {
                     onTryOtherStream: onTryOtherStream,
                     isSelectionMode: isSelectionMode,
                     isSelected: isSelected,
-                    downloadState: downloadState
+                    downloadState: downloadState,
+                    style: style
                 )
             } else {
                 EpisodeRowView(

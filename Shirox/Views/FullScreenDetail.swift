@@ -19,6 +19,7 @@ struct FullScreenDetail<Actions: View, Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     @State private var tint = ArtworkTint.neutral
+    @State private var isScrolled = false
 
     var body: some View {
         GeometryReader { geo in
@@ -40,11 +41,13 @@ struct FullScreenDetail<Actions: View, Content: View>: View {
                     .padding(.bottom, geo.safeAreaInsets.bottom + 32)
                 }
                 .frame(width: geo.size.width)
+                .reportsScrolled(past: 40, to: $isScrolled)
             }
             .coordinateSpace(name: space)
             .hideScrollEdgeEffect(.top)
             .ignoresSafeArea()
         }
+        .clockBlur(isShown: isScrolled)
         .background(tint.shade.ignoresSafeArea())
         .preference(key: PageShadeKey.self, value: tint.shade)
         .environment(\.colorScheme, .dark)
@@ -176,6 +179,29 @@ struct FullScreenTabs<Trailing: View>: View {
             trailing()
         }
         .padding(.horizontal, FullScreenMetrics.margin)
+    }
+}
+
+/// A bare button at the end of the tabs, such as the order of the episodes.
+struct FullScreenOptionButton: View {
+    let icon: String
+    let label: String
+    /// Drawn upside down: the arrow of the other order.
+    var turned = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            IconView(icon)
+                .font(.system(size: 17, weight: .bold))
+                .rotationEffect(.degrees(turned ? 180 : 0))
+                .animation(.spring(response: 0.35, dampingFraction: 0.7), value: turned)
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 44)
+                .contentShape(Rectangle())
+        }
+        .pressable()
+        .accessibilityLabel(label)
     }
 }
 

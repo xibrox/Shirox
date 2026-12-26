@@ -1926,25 +1926,11 @@ struct AniListDetailView: View {
     @ViewBuilder
     private func episodeOptions(media: Media) -> some View {
         if continueWatching.hasProgress(aniListID: media.id, moduleId: nil, mediaTitle: "") {
-            optionButton("arrow.counterclockwise", label: String(localized: "detail.reset_progress")) { showResetConfirmation = true }
+            FullScreenOptionButton(icon: "arrow.counterclockwise", label: String(localized: "detail.reset_progress")) { showResetConfirmation = true }
         }
-        optionButton("arrow.up", label: isReversed ? String(localized: "detail.newest_episodes_first_show_oldest")
-                                                   : String(localized: "detail.oldest_episodes_first_show_newest"),
-                     turned: isReversed) { isReversed.toggle() }
-    }
-
-    private func optionButton(_ icon: String, label: String, turned: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            IconView(icon)
-                .font(.system(size: 17, weight: .bold))
-                .rotationEffect(.degrees(turned ? 180 : 0))
-                .animation(.spring(response: 0.35, dampingFraction: 0.7), value: turned)
-                .foregroundStyle(.white)
-                .frame(width: 36, height: 44)
-                .contentShape(Rectangle())
-        }
-        .pressable()
-        .accessibilityLabel(label)
+        FullScreenOptionButton(icon: "arrow.up", label: isReversed ? String(localized: "detail.newest_episodes_first_show_oldest")
+                                                                   : String(localized: "detail.oldest_episodes_first_show_newest"),
+                               turned: isReversed) { isReversed.toggle() }
     }
     #endif
     #endif

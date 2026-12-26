@@ -217,18 +217,39 @@ struct WallSearchField: View {
 }
 
 extension View {
-    /// Darkens the artwork behind a full-screen page's header and the bar above it: lightly at the
-    /// top of the page, nearly black once text scrolls under it.
+    /// Keeps a full-screen page's header and the bar above it readable: the artwork behind them is
+    /// darkened at the top of the page, and blurred once text scrolls under it.
     func wallHeaderShade(topInset: CGFloat, isScrolled: Bool) -> some View {
-        background(alignment: .top) {
-            LinearGradient(stops: [.init(color: .black.opacity(isScrolled ? 0.95 : 0.75), location: 0),
-                                   .init(color: .black.opacity(isScrolled ? 0.9 : 0.5), location: isScrolled ? 0.75 : 0.6),
-                                   .init(color: .black.opacity(0), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: topInset + 90)
-                .offset(y: -topInset)
-                .allowsHitTesting(false)
-                .animation(.easeOut(duration: 0.2), value: isScrolled)
+        background {
+            ZStack {
+                LinearGradient(stops: [.init(color: .black.opacity(0.75), location: 0),
+                                       .init(color: .black.opacity(0.5), location: 0.6),
+                                       .init(color: .black.opacity(0), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .opacity(isScrolled ? 0 : 1)
+                HeaderBlur(tint: .black.opacity(0.25))
+                    .opacity(isScrolled ? 1 : 0)
+            }
+            .padding(.top, -topInset)
+            .padding(.bottom, -HeaderBlur.fade)
+            .allowsHitTesting(false)
+            .animation(.easeOut(duration: 0.2), value: isScrolled)
+        }
+    }
+
+    /// Blurs what scrolls under the clock, on a page with no header of its own there.
+    func clockBlur(isShown: Bool) -> some View {
+        overlay {
+            GeometryReader { geo in
+                // Settings starts below the clock, the show pages behind it.
+                let top = geo.frame(in: .global).minY
+                HeaderBlur()
+                    .frame(height: max(HeaderBlur.windowTopInset, top) + HeaderBlur.fade)
+                    .offset(y: -top)
+            }
+            .opacity(isShown ? 1 : 0)
+            .allowsHitTesting(false)
+            .animation(.easeOut(duration: 0.2), value: isShown)
         }
     }
 

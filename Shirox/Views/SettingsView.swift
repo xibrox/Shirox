@@ -382,12 +382,7 @@ struct SettingsView: View {
             // The page starts under the clock, so any scrolling brings it near the top edge.
             .reportsScrolled(past: -30, to: $isScrolled)
         }
-        .overlay(alignment: .top) {
-            // Keeps the rows from running through the clock.
-            Color.clear.frame(height: 0)
-                .background(Color(.systemBackground).opacity(isScrolled ? 0.94 : 0).ignoresSafeArea(edges: .top))
-                .animation(.easeOut(duration: 0.2), value: isScrolled)
-        }
+        .clockBlur(isShown: isScrolled)
         .background(Color(.systemBackground).ignoresSafeArea())
         // Hidden, but still the name on the back button of the pages opened from here.
         .navigationTitle("settings.settings")
