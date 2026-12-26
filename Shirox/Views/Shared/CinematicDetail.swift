@@ -7,6 +7,9 @@ enum DetailLayoutSetting {
     static let cinematicKey = "cinematicDetailLayout"
     /// Home's: on by default; off brings back the banner with the rows under it.
     static let cinematicHomeKey = "cinematicHomeLayout"
+    /// An iPhone's Home, detail pages and Library: on by default; off brings back the banner,
+    /// the poster-and-list pages and the list.
+    static let fullScreenKey = "fullScreenLayout"
 
     /// Whether this device has the room for either; a phone never shows the switches.
     static var isOffered: Bool {
@@ -27,6 +30,16 @@ enum DetailLayoutSetting {
         return true
         #elseif os(iOS)
         return UIDevice.current.userInterfaceIdiom != .phone && horizontalSizeClass == .regular
+        #else
+        return false
+        #endif
+    }
+
+    /// The full-screen layout, one title's artwork filling the page: an iPhone, or an iPad app
+    /// in a split as narrow as one.
+    static func usesFullScreen(enabled: Bool, horizontalSizeClass: UserInterfaceSizeClass?) -> Bool {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        return enabled && horizontalSizeClass == .compact
         #else
         return false
         #endif
@@ -362,7 +375,9 @@ struct CinematicShelf<Item: Identifiable, Card: View>: View {
                 // Room for the cards' shadows, which the scroll view would cut off.
                 .padding(.vertical, 10)
             }
-            .scrollToInitialIndex(initialIndex, with: proxy)
+            .scrollToInitialIndex(initialIndex, with: proxy) { index in
+                proxy.scrollTo(items[index].id, anchor: .leading)
+            }
         }
         #endif
     }
@@ -389,30 +404,42 @@ extension View {
     /// Scrolls a row to `index` once: when it appears, or when the index is first known (it
     /// can arrive later, with the user's list entry). Never again after that, so the row
     /// doesn't jump back while it's being scrolled.
-    func scrollToInitialIndex(_ index: Int?, with proxy: ScrollViewProxy) -> some View {
-        modifier(ScrollToInitialIndex(index: index, proxy: proxy))
+    ///
+    /// `reveal` brings the item itself into view by its ForEach id. A lazy row hasn't made a far
+    /// card's `scrollTarget` yet, and scrolling to that alone did nothing.
+    func scrollToInitialIndex(_ index: Int?, with proxy: ScrollViewProxy, reveal: ((Int) -> Void)? = nil) -> some View {
+        modifier(ScrollToInitialIndex(index: index, proxy: proxy, reveal: reveal))
     }
 }
 
 private struct ScrollToInitialIndex: ViewModifier {
     let index: Int?
     let proxy: ScrollViewProxy
+    let reveal: ((Int) -> Void)?
     @State private var didScroll = false
 
     func body(content: Content) -> some View {
         content
-            .onAppear { scroll() }
-            .onChangeOf(index) { scroll() }
+            // Starts over when the index changes before the row has settled, as it does when the
+            // saved order arrives.
+            .task(id: index) { await scroll() }
     }
 
-    private func scroll() {
+    private func scroll() async {
         guard !didScroll, let index else { return }
+        // After the row's first layout: straight away, it scrolled to where the lazy stack
+        // guessed the card was, not where it is.
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        guard !Task.isCancelled else { return }
         didScroll = true
         // The first card is already where it should be.
         guard index > 0 else { return }
-        // After the row's first layout: straight away, it scrolled to where the lazy stack
-        // guessed the card was, not where it is.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { proxy.scrollTo(ShelfScrollTarget(index: index), anchor: .leading) }
+        if let reveal {
+            reveal(index)
+            // Then to its margin, once the row has made the card.
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        proxy.scrollTo(ShelfScrollTarget(index: index), anchor: .leading)
     }
 }
 

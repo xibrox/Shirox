@@ -53,40 +53,42 @@ struct ContinueWatchingSection: View {
         VStack(alignment: .leading, spacing: 14) {
             HomeRowHeader(title: String(localized: "shared.continue_watching"))
             HomeShelf(items: items) { item in
-                itemView(for: item)
+                ContinueWatchingLink(item: item, navTarget: $navTarget) { ContinueWatchingCardDisplay(item: item) }
+                    .buttonStyle(.plain)
                     .frame(width: cardWidth)
             }
         }
     }
+}
 
-    // MARK: - Per-item interaction (mirrors AnimeSection pattern)
+/// What tapping and holding a Continue Watching item does, whatever it looks like.
+struct ContinueWatchingLink<Label: View>: View {
+    let item: ContinueWatchingItem
+    @Binding var navTarget: ContinueWatchingNavTarget?
+    @ViewBuilder let label: () -> Label
 
-    @ViewBuilder
-    private func itemView(for item: ContinueWatchingItem) -> some View {
+    var body: some View {
         if item.streamUrl.isEmpty, let aniListID = item.aniListID {
             // AniList Up Next — navigate to detail to pick episode
             NavigationLink {
                 AniListDetailView(mediaId: aniListID, preloadedMedia: nil, resumeEpisodeNumber: item.episodeNumber, resumeWatchedSeconds: item.watchedSeconds)
             } label: {
-                ContinueWatchingCardDisplay(item: item)
+                label()
             }
-            .buttonStyle(.plain)
             .contextMenu { contextMenuItems(for: item) }
         } else if item.streamUrl.isEmpty, let href = item.detailHref, let mid = item.moduleId {
             // Module Up Next — navigate to detail, activating the correct module first
             NavigationLink {
                 DetailView(item: SearchItem(title: item.mediaTitle, image: item.imageUrl, href: href), resumeEpisodeNumber: item.episodeNumber, resumeWatchedSeconds: item.watchedSeconds, moduleId: mid, aniListID: item.aniListID)
             } label: {
-                ContinueWatchingCardDisplay(item: item)
+                label()
             }
-            .buttonStyle(.plain)
             .contextMenu { contextMenuItems(for: item) }
         } else {
             // In-progress item — resume directly with stored URL; PlayerView re-fetches if expired
             Button { resume(item) } label: {
-                ContinueWatchingCardDisplay(item: item)
+                label()
             }
-            .buttonStyle(.plain)
             .contextMenu { contextMenuItems(for: item) }
         }
     }
@@ -104,20 +106,20 @@ struct ContinueWatchingSection: View {
                 }
                 navTarget = .detail(item)
             } label: {
-                Label("shared.view_details", icon: "list.bullet.below.rectangle")
+                SwiftUI.Label("shared.view_details", icon: "list.bullet.below.rectangle")
             }
         }
         if item.aniListID != nil {
             Button {
                 navTarget = .anilist(item)
             } label: {
-                Label("shared.view_on_anilist", icon: "tv")
+                SwiftUI.Label("shared.view_on_anilist", icon: "tv")
             }
         }
         Button(role: .destructive) {
             ContinueWatchingManager.shared.remove(item)
         } label: {
-            Label("common.remove", icon: "xmark.circle")
+            SwiftUI.Label("common.remove", icon: "xmark.circle")
         }
     }
 }

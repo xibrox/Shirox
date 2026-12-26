@@ -2,6 +2,7 @@ import SwiftUI
 
 // iOS 15/16 backport — shadows SwiftUI.ContentUnavailableView which requires iOS 17+
 struct ContentUnavailableView: View {
+    @Environment(\.usesFullScreenStates) private var isFullScreen
     private let labelContent: AnyView
     private let descriptionContent: AnyView?
     private let actionsContent: AnyView?
@@ -26,11 +27,8 @@ struct ContentUnavailableView: View {
     }
 
     init(_ title: LocalizedStringKey, systemImage name: String, description: Text? = nil) {
-        let icon = IconView(name)
-            .font(.system(size: 52, weight: .medium))
-        let titleText = Text(title).font(.title2.weight(.semibold))
-        labelContent = AnyView(VStack(spacing: 8) { icon; titleText }.foregroundColor(.secondary))
-        descriptionContent = description.map { AnyView($0.font(.subheadline).foregroundColor(.secondary)) }
+        labelContent = AnyView(Label { Text(title) } icon: { IconView(name) }.labelStyle(StackedLabelStyle()))
+        descriptionContent = description.map { AnyView($0) }
         actionsContent = nil
     }
 
@@ -42,10 +40,14 @@ struct ContentUnavailableView: View {
     }
 
     var body: some View {
+        if isFullScreen { fullScreen } else { centered }
+    }
+
+    private var centered: some View {
         VStack(spacing: 16) {
             labelContent
             if let desc = descriptionContent {
-                desc.multilineTextAlignment(.center)
+                desc.font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
             }
             if let act = actionsContent {
                 act
@@ -54,4 +56,127 @@ struct ContentUnavailableView: View {
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+
+    /// The full-screen pages' look: a title as large as a show's at the bottom left, under its icon
+    /// drawn over most of the screen.
+    private var fullScreen: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            labelContent
+                .environment(\.stackedLabelPart, .title)
+                .labelStyle(.titleOnly)
+                .font(.system(size: 38, weight: .heavy))
+                .foregroundColor(.white)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if let desc = descriptionContent {
+                desc
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(.white.opacity(0.8))
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let act = actionsContent {
+                act.buttonStyle(FullScreenStateButtonStyle()).padding(.top, 8)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        .background(alignment: .center) {
+            labelContent
+                .environment(\.stackedLabelPart, .icon)
+                .labelStyle(.iconOnly)
+                .font(.system(size: 230, weight: .semibold))
+                .foregroundColor(.white.opacity(0.1))
+                .offset(y: -60)
+                .accessibilityHidden(true)
+        }
+    }
 }
+
+private enum StackedLabelPart { case both, icon, title }
+
+private struct StackedLabelPartKey: EnvironmentKey {
+    static let defaultValue = StackedLabelPart.both
+}
+
+private struct UsesFullScreenStatesKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Set on the iPhone's full-screen pages: their empty and error states take the same look.
+    var usesFullScreenStates: Bool {
+        get { self[UsesFullScreenStatesKey.self] }
+        set { self[UsesFullScreenStatesKey.self] = newValue }
+    }
+
+    fileprivate var stackedLabelPart: StackedLabelPart {
+        get { self[StackedLabelPartKey.self] }
+        set { self[StackedLabelPartKey.self] = newValue }
+    }
+}
+
+/// The icon over the title, or only one of them for the full-screen look, which places them apart.
+private struct StackedLabelStyle: LabelStyle {
+    @Environment(\.stackedLabelPart) private var part
+
+    @ViewBuilder
+    func makeBody(configuration: Configuration) -> some View {
+        switch part {
+        case .both:
+            VStack(spacing: 8) {
+                configuration.icon.font(.system(size: 52, weight: .medium))
+                configuration.title.font(.title2.weight(.semibold))
+            }
+            .foregroundColor(.secondary)
+        case .icon: configuration.icon
+        case .title: configuration.title
+        }
+    }
+}
+
+private struct FullScreenStateButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 17, weight: .bold))
+            .foregroundColor(.black)
+            .padding(.horizontal, 28)
+            .frame(height: 50)
+            .background(Color.white.opacity(configuration.isPressed ? 0.75 : 1), in: Capsule())
+    }
+}
+
+extension View {
+    /// A page's loading, empty or error state in place of the page: dark like the page itself where
+    /// the iPhone's full-screen design is on, unchanged everywhere else.
+    func fullScreenState() -> some View {
+        #if os(iOS)
+        modifier(FullScreenState())
+        #else
+        self
+        #endif
+    }
+}
+
+#if os(iOS)
+private struct FullScreenState: ViewModifier {
+    @AppStorage(DetailLayoutSetting.fullScreenKey) private var isEnabled = true
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if DetailLayoutSetting.usesFullScreen(enabled: isEnabled, horizontalSizeClass: horizontalSizeClass) {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.ignoresSafeArea())
+                .environment(\.colorScheme, .dark)
+                .environment(\.usesFullScreenStates, true)
+                .toolbarBackgroundHidden()
+                .modifier(DarkBars(isActive: true))
+        } else {
+            content
+        }
+    }
+}
+#endif

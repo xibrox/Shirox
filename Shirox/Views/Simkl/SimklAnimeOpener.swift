@@ -21,9 +21,11 @@ struct SimklAnimeOpener: View {
                                seedPosterURL: seed.coverImage.large)
             } else if let failure {
                 ContentUnavailableView("simkl.cant_open", systemImage: "questionmark.circle", description: Text(failure))
+                    .fullScreenState()
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .fullScreenState()
             }
         }
         .task {

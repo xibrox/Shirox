@@ -41,12 +41,13 @@ final class SimklHomeViewModel: ObservableObject {
     }
 
     func load(kind: MediaKind, force: Bool = false) async {
+        // Kept while a failed load is tried again, so Home doesn't flicker between it and loading.
+        if force || wanted != kind { error = nil }
         wanted = kind
         // Loading from the first moment: the saved copies can take a while to become rows — anime
         // wait for their AniList ids — and a switch with the old kind's rows gone and nothing
         // loading left Home showing only Continue Watching, as if Simkl had nothing.
         isLoading = true
-        error = nil
         defer { if wanted == kind { isLoading = false } }
 
         let lists = SimklHomeRows.lists(for: kind)
@@ -76,6 +77,7 @@ final class SimklHomeViewModel: ObservableObject {
         if files.isEmpty {
             error = failure?.localizedDescription ?? String(localized: "home.simkl_sent_nothing_to_show")
         } else {
+            error = nil
             await show(files, kind: kind)
         }
     }

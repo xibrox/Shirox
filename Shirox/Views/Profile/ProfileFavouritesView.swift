@@ -21,7 +21,7 @@ struct ProfileFavouritesView: View {
                         } label: {
                             AniListCardView(media: media)
                         }
-                        .buttonStyle(FavPressStyle())
+                        .buttonStyle(PressStyle())
                     }
                 }
                 .padding(16)
@@ -32,13 +32,5 @@ struct ProfileFavouritesView: View {
         .adaptiveSheet(item: $targetMediaId) { mid in
             AniListDetailView(mediaId: mid)
         }
-    }
-}
-
-private struct FavPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

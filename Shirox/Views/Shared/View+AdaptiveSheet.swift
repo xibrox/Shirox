@@ -2,6 +2,8 @@ import SwiftUI
 
 private struct ShimmerModifier: ViewModifier {
     @State private var offset: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         content.overlay(
@@ -9,7 +11,7 @@ private struct ShimmerModifier: ViewModifier {
                 LinearGradient(
                     stops: [
                         .init(color: .clear, location: 0.2),
-                        .init(color: .white.opacity(1.0), location: 0.5),
+                        .init(color: .white.opacity(colorScheme == .dark ? 0.35 : 0.8), location: 0.5),
                         .init(color: .clear, location: 0.8)
                     ],
                     startPoint: .leading,
@@ -20,6 +22,7 @@ private struct ShimmerModifier: ViewModifier {
             }
             .clipped()
             .mask { content }
+            .opacity(reduceMotion ? 0 : 1)
         )
         .onAppear {
             withAnimation(.linear(duration: 1.5).repeatForever(autoreverses: false)) {
@@ -206,14 +209,14 @@ extension View {
     /// the sheet's content, under the same id. Before 18, and off iOS, the sheet slides up as usual.
     ///
     /// `cornerRadius` rounds the shape the sheet starts from; the default is the button's own
-    /// rectangle.
+    /// rectangle. Circular corners: continuous ones cut into the rim of a round button.
     @ViewBuilder
     func zoomSource(_ id: some Hashable, in namespace: Namespace.ID, cornerRadius: CGFloat? = nil) -> some View {
         #if os(iOS)
         if #available(iOS 18, *) {
             if let cornerRadius {
                 matchedTransitionSource(id: id, in: namespace) {
-                    $0.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                    $0.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .circular))
                 }
             } else {
                 matchedTransitionSource(id: id, in: namespace)
@@ -254,12 +257,14 @@ extension View {
     @ViewBuilder
     func toolbarZoomSource<Item: View>(_ id: some Hashable, in namespace: Namespace.ID,
                                        placement: ToolbarItemPlacement = .primaryAction,
+                                       isBare: Bool = false,
                                        @ViewBuilder item: @escaping () -> Item) -> some View {
         #if os(iOS)
         if #available(iOS 26, *) {
             toolbar {
                 ToolbarItem(placement: placement, content: item)
                     .matchedTransitionSource(id: id, in: namespace)
+                    .sharedBackgroundVisibility(isBare ? .hidden : .automatic)
             }
         } else {
             toolbar { ToolbarItem(placement: placement, content: item) }

@@ -364,25 +364,23 @@ struct SearchView: View {
             LazyVGrid(columns: columns, spacing: 12) {
                 if !vm.aniListResults.isEmpty {
                     ForEach(vm.aniListResults) { media in
-                        NavigationLink {
+                        CardLink {
                             AniListDetailView(mediaId: media.id, preloadedMedia: media)
-                        } label: {
+                        } card: {
                             AniListCardView(media: media)
                         }
-                        .buttonStyle(CardPressStyle())
                     }
                 } else {
                     ForEach(vm.moduleResults) { item in
-                        NavigationLink {
+                        CardLink {
                             if moduleManager.activeModule?.isManga == true {
                                 MangaDetailView(item: item)
                             } else {
                                 DetailView(item: item)
                             }
-                        } label: {
+                        } card: {
                             AnimeCardView(item: item)
                         }
-                        .buttonStyle(CardPressStyle())
                     }
                 }
             }
@@ -411,16 +409,15 @@ struct SearchView: View {
                             .padding(.horizontal, 16)
                         LazyVGrid(columns: columns, spacing: 12) {
                             ForEach(section.items.compactMap { SimklSearch.cardMedia($0, kind: section.kind) }, id: \.id) { media in
-                                NavigationLink {
+                                CardLink {
                                     if section.kind == .anime {
                                         SimklAnimeOpener(seed: media)
                                     } else {
                                         MediaDestination(media: media)
                                     }
-                                } label: {
+                                } card: {
                                     AniListCardView(media: media)
                                 }
-                                .buttonStyle(CardPressStyle())
                             }
                         }
                         .padding(.horizontal, 16)
@@ -642,16 +639,6 @@ private struct ConditionalSearchable: ViewModifier {
         } else {
             content
         }
-    }
-}
-
-// MARK: - Card Press Style
-/// Shared by the search results grid and the browse grid, which want identical press feedback.
-struct CardPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 

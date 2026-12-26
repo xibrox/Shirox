@@ -20,26 +20,38 @@ struct ContinueReadingSection: View {
             HomeRowHeader(title: String(localized: "shared.continue_reading"))
 
             HomeShelf(items: items) { item in
-                Button { open(item) } label: {
-                    ContinueReadingCardDisplay(
-                        item: item,
-                        isLoading: loadingHref == item.mangaHref
-                    )
+                ContinueReadingLink(item: item, readerContext: $readerContext, detailItem: $detailItem,
+                                    loadingHref: $loadingHref) {
+                    ContinueReadingCardDisplay(item: item, isLoading: loadingHref == item.mangaHref)
                 }
                 .buttonStyle(.plain)
                 .frame(width: cinematic ? 150 : 120)
-                .contextMenu {
-                    Button { openDetails(item) } label: {
-                        Label("shared.view_details", icon: "list.bullet.below.rectangle")
-                    }
-                    Button(role: .destructive) {
-                        MangaProgressManager.shared.remove(item)
-                    } label: {
-                        Label("common.remove", icon: "xmark.circle")
-                    }
-                }
             }
         }
+    }
+}
+
+/// What tapping and holding a Continue Reading item does, whatever it looks like.
+struct ContinueReadingLink<Label: View>: View {
+    let item: MangaReadingItem
+    @Binding var readerContext: ReaderContext?
+    @Binding var detailItem: MangaReadingItem?
+    /// The manga being opened, one at a time.
+    @Binding var loadingHref: String?
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        Button { open(item) } label: { label() }
+            .contextMenu {
+                Button { openDetails(item) } label: {
+                    SwiftUI.Label("shared.view_details", icon: "list.bullet.below.rectangle")
+                }
+                Button(role: .destructive) {
+                    MangaProgressManager.shared.remove(item)
+                } label: {
+                    SwiftUI.Label("common.remove", icon: "xmark.circle")
+                }
+            }
     }
 
     /// Makes the manga's module the active one — the manga page and the reader both load through it.

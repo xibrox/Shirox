@@ -32,37 +32,13 @@ struct MediaDetailsSheet: View {
     let synopsis: String
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
-    @State private var extras: MediaDetailsExtras?
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    if let following = extras?.following, !following.isEmpty {
-                        followingSection(following)
-                    }
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("detail.synopsis").font(.title3.weight(.bold))
-                        Text(synopsis)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineSpacing(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                            #if !os(tvOS)
-                            .textSelection(.enabled)
-                            #endif
-                    }
-                    if let trailer = extras?.trailer {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("detail.trailer").font(.title3.weight(.bold))
-                            trailerView(trailer)
-                        }
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                MediaDetailsContent(aniListID: aniListID, synopsis: synopsis)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
             }
             .navigationTitle("library.details")
             #if os(iOS)
@@ -75,6 +51,41 @@ struct MediaDetailsSheet: View {
             }
         }
         .modifier(DetailsSheetDetents())
+    }
+}
+
+/// Following, the whole synopsis and the trailer.
+struct MediaDetailsContent: View {
+    let aniListID: Int?
+    let synopsis: String
+
+    @Environment(\.openURL) private var openURL
+    @State private var extras: MediaDetailsExtras?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            if let following = extras?.following, !following.isEmpty {
+                followingSection(following)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("detail.synopsis").font(.title3.weight(.bold))
+                Text(synopsis)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    #if !os(tvOS)
+                    .textSelection(.enabled)
+                    #endif
+            }
+            if let trailer = extras?.trailer {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("detail.trailer").font(.title3.weight(.bold))
+                    trailerView(trailer)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: aniListID) {
             guard let aniListID else { return }
             do {

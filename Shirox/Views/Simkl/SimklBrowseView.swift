@@ -146,12 +146,11 @@ struct SimklBrowseView: View {
                 } else {
                     LazyVGrid(columns: columns, spacing: 12) {
                         ForEach(vm.titles, id: \.uniqueId) { media in
-                            NavigationLink {
+                            CardLink {
                                 MediaDestination(media: media)
-                            } label: {
+                            } card: {
                                 AniListCardView(media: media)
                             }
-                            .buttonStyle(CardPressStyle())
                         }
                     }
                     .padding(.horizontal, 16)

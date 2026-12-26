@@ -35,12 +35,11 @@ struct SimklListView: View {
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 12) {
                         ForEach(items, id: \.uniqueId) { media in
-                            NavigationLink {
+                            CardLink {
                                 MediaDestination(media: media)
-                            } label: {
+                            } card: {
                                 AniListCardView(media: media)
                             }
-                            .buttonStyle(CardPressStyle())
                         }
                     }
                     .padding(.horizontal, 16)

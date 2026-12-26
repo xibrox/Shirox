@@ -180,12 +180,11 @@ struct SearchBrowseView: View {
     private var grid: some View {
         LazyVGrid(columns: columns, spacing: 12) {
             ForEach(vm.results) { media in
-                NavigationLink {
+                CardLink {
                     AniListDetailView(mediaId: media.id, preloadedMedia: media)
-                } label: {
+                } card: {
                     AniListCardView(media: media)
                 }
-                .buttonStyle(CardPressStyle())
                 .onAppear { vm.loadMoreIfNeeded(currentItem: media) }
             }
         }

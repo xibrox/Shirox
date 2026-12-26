@@ -21,6 +21,8 @@ struct CachedAsyncImage: View {
     /// `.fill` (the default) crops to fill its frame — what every thumbnail and
     /// hero wants. `.fit` shows the whole image uncropped, for the full-poster viewer.
     var contentMode: SwiftUI.ContentMode = .fill
+    /// Told of the image once it's there.
+    var onLoad: ((PlatformImage) -> Void)?
     @State private var platformImage: PlatformImage?
     @State private var loadFailed = false
     @State private var reloadToken = 0
@@ -123,6 +125,7 @@ struct CachedAsyncImage: View {
         }
         .task(id: urlString + (base64String ?? "") + "#\(reloadToken)") {
             await load()
+            if let platformImage { onLoad?(platformImage) }
         }
     }
 
@@ -193,7 +196,8 @@ struct CachedAsyncImage: View {
         }
 
         if let kfImage {
-            platformImage = kfImage
+            // Fades in over its placeholder; one already in memory is just there.
+            withAnimation(.easeOut(duration: 0.2)) { platformImage = kfImage }
             return
         }
 

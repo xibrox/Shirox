@@ -31,7 +31,7 @@ struct BookmarkButton: View {
         if let media {
             button(for: media)
                 .help(isSaved ? String(localized: "library.in_your_library_change_its") : String(localized: "library.save_to_your_library"))
-                .zoomSource("collections", in: collectionsZoom, cornerRadius: 26)
+                .zoomSource("collections", in: collectionsZoom, cornerRadius: style == .round ? 23 : 26)
                 .adaptiveSheet(isPresented: $showCollections) {
                     LocalCollectionPickerSheet(media: media, localSource: localSource)
                         .zoomingOut(of: "collections", in: collectionsZoom)
@@ -39,16 +39,29 @@ struct BookmarkButton: View {
         }
     }
 
+    /// Fills with a small pop when the title is saved.
+    private var icon: some View {
+        ZStack {
+            IconView(isSaved ? "bookmark.fill" : "bookmark")
+                .id(isSaved)
+                .transition(.scale(scale: 0.4).combined(with: .opacity))
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.55), value: isSaved)
+    }
+
     @ViewBuilder
     private func button(for media: Media) -> some View {
         let action = {
+            #if os(iOS)
+            if !isSaved { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+            #endif
             local.bookmark(media: media, localSource: localSource)   // idempotent: Planning if new
             showCollections = true
         }
         switch style {
         case .floating:
             Button(action: action) {
-                IconView(isSaved ? "bookmark.fill" : "bookmark")
+                icon
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(isSaved ? Color.accentColor : .primary)
                     .frame(width: 52, height: 52)
@@ -56,17 +69,17 @@ struct BookmarkButton: View {
                     .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
                     .shadow(color: .black.opacity(0.2), radius: 6, x: 0, y: 3)
             }
-            .buttonStyle(.plain)
+            .pressable()
         case .round:
             Button(action: action) {
-                IconView(isSaved ? "bookmark.fill" : "bookmark")
+                icon
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.primary)
                     .frame(width: 46, height: 46)
                     .background(.ultraThinMaterial, in: Circle())
                     .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
             }
-            .buttonStyle(.plain)
+            .pressable()
         case .toolbar:
             Button(action: action) {
                 Label(isSaved ? String(localized: "library.saved") : String(localized: "common.save"), icon: isSaved ? "bookmark.fill" : "bookmark")
@@ -132,7 +145,7 @@ struct FloatingBatchButton: View {
                 }
                 .shadow(color: .black.opacity(0.2), radius: 6, x: 0, y: 3)
         }
-        .buttonStyle(.plain)
+        .pressable()
         .disabled(count == 0)
         .accessibilityLabel(label)
     }

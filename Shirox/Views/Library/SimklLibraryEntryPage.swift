@@ -44,8 +44,10 @@ struct SimklLibraryEntryPage: View {
                     "detail.not_found",
                     systemImage: "questionmark.circle",
                     description: Text("library.couldnt_be_matched_to_a \(entry.media.title.displayTitle) \(primary.displayName)"))
+                    .fullScreenState()
             } else {
                 ProgressView()
+                    .fullScreenState()
             }
         }
         .task {

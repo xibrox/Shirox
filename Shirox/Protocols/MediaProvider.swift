@@ -188,6 +188,8 @@ struct HomeFeed: Codable {
     let lastSeason: [Media]
     let popular: [Media]
     let topRated: [Media]
+
+    var isEmpty: Bool { [trending, seasonal, lastSeason, popular, topRated].allSatisfy(\.isEmpty) }
 }
 
 // MARK: - Protocol

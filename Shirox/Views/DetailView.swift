@@ -80,6 +80,7 @@ struct DetailView: View {
     #endif
     @State private var selectedRangeIndex = 0
     @State private var isReversed = false
+    @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
     @State private var selectedTab = 0
     @State private var showMatchingSearch = false
     /// The buttons the edit, tracking-links and download sheets grow out of; tracking links come
@@ -89,6 +90,10 @@ struct DetailView: View {
     @State private var sequelSearchItem: SearchItem?
     @State private var watchOrder: [TVDBMappingService.AniraMediaEntry] = []
     @State private var leadingInset: CGFloat = 0
+
+    private var usesFullScreen: Bool {
+        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+    }
 
     private var platformBackground: Color {
         #if os(iOS)
@@ -126,11 +131,34 @@ struct DetailView: View {
         ZStack {
             platformBackground.ignoresSafeArea()
             if vm.isLoadingDetail && vm.detail == nil {
-                detailLoadingSkeleton
+                if usesFullScreen {
+                    #if os(iOS)
+                    FullScreenDetailSkeleton(title: item.title, imageURL: posterURL)
+                    #endif
+                } else {
+                    detailLoadingSkeleton
+                }
             } else if let detail = vm.detail {
-                detailScrollView(detail: detail)
+                if usesFullScreen {
+                    #if os(iOS)
+                    fullScreenContent(detail: detail)
+                    #endif
+                } else {
+                    detailScrollView(detail: detail)
+                }
             } else if let error = vm.errorMessage {
-                errorView(error)
+                if usesFullScreen {
+                    ContentUnavailableView {
+                        Label("common.couldnt_load", icon: "exclamationmark.triangle")
+                    } description: {
+                        Text(error)
+                    } actions: {
+                        Button("common.retry") { vm.load(item: item) }
+                    }
+                    .fullScreenState()
+                } else {
+                    errorView(error)
+                }
             }
         }
         .overlay(alignment: .bottomTrailing) {
@@ -165,7 +193,9 @@ struct DetailView: View {
                 } else {
                     // On a Mac, Save sits in the window's toolbar.
                     #if os(iOS)
-                    BookmarkButton(media: bookmarkMedia, localSource: bookmarkSource)
+                    if !usesFullScreen {
+                        BookmarkButton(media: bookmarkMedia, localSource: bookmarkSource)
+                    }
                     #endif
                 }
                 #elseif !os(macOS)
@@ -219,6 +249,62 @@ struct DetailView: View {
         .coordinateSpace(name: "detailScroll")
         .ignoresSafeArea(edges: [.top, .leading])
     }
+
+    #if os(iOS)
+    /// The iPhone page: artwork, title and Watch on the first screen, then the episodes, related
+    /// titles and details as tabs.
+    private func fullScreenContent(detail: MediaDetail) -> some View {
+        let hasEpisodes = !isSingleEpisode(detail)
+        let tab = Binding(get: { !hasEpisodes && selectedTab == 0 ? 1 : selectedTab }, set: { selectedTab = $0 })
+        let tabs = [(id: 0, title: String(localized: "common.episodes")),
+                    (id: 1, title: String(localized: "detail.relations")),
+                    (id: 2, title: String(localized: "library.details"))]
+        let source = ModuleManager.shared.modules.first { $0.id == effectiveModuleId }?.sourceName
+        // A module that has no value for a field leaves "N/A" in it.
+        let isKnown: (String) -> Bool = { !["", "N/A", String(localized: "detail.n_a")].contains($0) }
+        let showDetails = { withAnimation(.easeInOut(duration: 0.22)) { selectedTab = 2 } }
+        return FullScreenDetail(
+            title: item.title,
+            facts: [source, detail.airdate].compactMap { $0 }.filter(isKnown),
+            synopsis: detail.description,
+            imageURL: posterURL,
+            tvdbID: (vm.aniListID ?? aniListID).map { ($0, .anilist) },
+            space: "detailScroll",
+            onMore: showDetails
+        ) {
+            HStack(spacing: 12) {
+                watchButton(detail: detail)
+                if hasEpisodes {
+                    CinematicCircleButton(
+                        systemImage: isSelectionMode ? "xmark" : "arrow.down",
+                        isOn: isSelectionMode,
+                        help: isSelectionMode ? String(localized: "detail.stop_picking_episodes") : String(localized: "detail.pick_episodes_to_download")
+                    ) {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                            isSelectionMode.toggle()
+                            if isSelectionMode { selectedTab = 0 } else { selectedEpisodeNumbers.removeAll() }
+                        }
+                    }
+                }
+            }
+        } content: {
+            FullScreenTabs(tabs: hasEpisodes ? tabs : Array(tabs.dropFirst()), selection: tab) { EmptyView() }
+            Group {
+                switch tab.wrappedValue {
+                case 0: episodesSection(detail: detail)
+                case 1: relationsSection
+                default:
+                    VStack(alignment: .leading, spacing: 24) {
+                        FullScreenGenres(genres: [detail.aliases].filter(isKnown))
+                        MediaDetailsContent(aniListID: vm.aniListID ?? aniListID, synopsis: detail.description)
+                    }
+                    .padding(.horizontal, 16)
+                }
+            }
+            .padding(.horizontal, FullScreenMetrics.margin - 16)
+        }
+    }
+    #endif
 
     var body: some View {
         withDownloadSheets(withEditSheets(page))
@@ -391,7 +477,11 @@ struct DetailView: View {
                 ModuleWebsiteButton(href: vm.detailHref ?? item.href, moduleId: effectiveModuleId,
                                     trackers: TrackerWebLinks.links(anilist: vm.aniListID, mal: malID, simkl: pageSimklID))
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                if usesFullScreen { BookmarkButton(media: bookmarkMedia, localSource: bookmarkSource, style: .toolbar) }
+            }
         }
+        .modifier(DarkBars(isActive: usesFullScreen && (vm.detail != nil || vm.isLoadingDetail)))
         #elseif os(macOS)
         .navigationTitle(vm.detail?.title ?? item.title)
         // In the window's toolbar on a Mac, where a button floating over the episode list
@@ -670,7 +760,7 @@ struct DetailView: View {
                 } label: {
                     circleIconButton(icon: isSelectionMode ? "checkmark.circle.fill" : "checkmark.circle", isActive: isSelectionMode, size: 20)
                 }
-                .buttonStyle(.plain)
+                .pressable()
                 #endif
             }
         }
@@ -742,15 +832,9 @@ struct DetailView: View {
                     .font(.system(size: 15, weight: .bold))
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(
-                Capsule()
-                    .strokeBorder(Color.primary.opacity(0.15), lineWidth: 1)
-            )
-            .foregroundStyle(.primary)
+            .watchCapsule()
         }
-        .buttonStyle(.plain)
+        .pressable()
         .disabled(detail.episodes.isEmpty && item == nil)
         .contextMenu {
             if let targetEpisode, !targetEpisode.href.isEmpty {
@@ -803,7 +887,7 @@ struct DetailView: View {
                         .strokeBorder(Color.primary.opacity(0.15), lineWidth: 1)
                 )
         }
-        .buttonStyle(.plain)
+        .pressable()
     }
 
     #if !os(tvOS)
@@ -828,7 +912,7 @@ struct DetailView: View {
                         .strokeBorder(Color.primary.opacity(0.15), lineWidth: 1)
                 )
         }
-        .buttonStyle(.plain)
+        .pressable()
     }
     #endif
 
@@ -1340,12 +1424,11 @@ struct DetailView: View {
 
                 LazyVGrid(columns: columns, spacing: 12) {
                     ForEach(relations) { edge in
-                        NavigationLink {
+                        CardLink {
                             AniListDetailView(mediaId: edge.node.id, preloadedMedia: edge.node)
-                        } label: {
+                        } card: {
                             RelationCard(edge: edge)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -1593,8 +1676,11 @@ struct DetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center) {
                 HStack(spacing: 8) {
-                    Text("common.episodes")
-                        .font(.title3.weight(.bold))
+                    // On the full-screen page the tab says it.
+                    if !usesFullScreen {
+                        Text("common.episodes")
+                            .font(.title3.weight(.bold))
+                    }
                     #if !os(tvOS)
                     if !isSelectionMode {
                         Text("\(detail.episodes.count)")
@@ -1617,14 +1703,16 @@ struct DetailView: View {
                 Button {
                     isReversed.toggle()
                 } label: {
-                    IconView(isReversed ? "arrow.down" : "arrow.up")
+                    IconView("arrow.up")
                         .font(.system(size: 16, weight: .bold))
+                        .rotationEffect(.degrees(isReversed ? 180 : 0))
+                        .animation(.spring(response: 0.35, dampingFraction: 0.7), value: isReversed)
                         .foregroundStyle(.primary)
                         .frame(width: 42, height: 42)
                         .background(.ultraThinMaterial, in: Circle())
                         .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
                 }
-                .buttonStyle(.plain)
+                .pressable()
                 .help(isReversed ? String(localized: "detail.newest_episodes_first_show_oldest") : String(localized: "detail.oldest_episodes_first_show_newest"))
                 .padding(.trailing, 4)
 
@@ -1641,7 +1729,7 @@ struct DetailView: View {
                                 .background(.ultraThinMaterial, in: Circle())
                                 .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
                         }
-                        .buttonStyle(.plain)
+                        .pressable()
                     }
                 }
                 #else
@@ -1656,7 +1744,7 @@ struct DetailView: View {
                             .background(.ultraThinMaterial, in: Circle())
                             .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
                     }
-                    .buttonStyle(.plain)
+                    .pressable()
                 }
                 #endif
             }
@@ -1709,7 +1797,7 @@ struct DetailView: View {
                             )
                         }
                         .foregroundStyle(.primary)
-                        .buttonStyle(.plain)
+                        .pressable()
                     }
                     
                     Spacer()
@@ -1748,7 +1836,7 @@ struct DetailView: View {
                             )
                         }
                         .foregroundStyle(.primary)
-                        .buttonStyle(.plain)
+                        .pressable()
                     }
                 }
                 .padding(.horizontal, 16)
@@ -1976,14 +2064,16 @@ struct DetailView: View {
                 Spacer()
 
                 Button { isReversed.toggle() } label: {
-                    IconView(isReversed ? "arrow.down" : "arrow.up")
+                    IconView("arrow.up")
                         .font(.system(size: 16, weight: .bold))
+                        .rotationEffect(.degrees(isReversed ? 180 : 0))
+                        .animation(.spring(response: 0.35, dampingFraction: 0.7), value: isReversed)
                         .foregroundStyle(.primary)
                         .frame(width: 42, height: 42)
                         .background(.ultraThinMaterial, in: Circle())
                         .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
                 }
-                .buttonStyle(.plain)
+                .pressable()
                 .help(isReversed ? String(localized: "detail.newest_episodes_first_show_oldest") : String(localized: "detail.oldest_episodes_first_show_newest"))
                 .padding(.trailing, 4)
 
@@ -2000,7 +2090,7 @@ struct DetailView: View {
                             .background(.ultraThinMaterial, in: Circle())
                             .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
                     }
-                    .buttonStyle(.plain)
+                    .pressable()
                 }
             }
             .padding(.horizontal, 16)

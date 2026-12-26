@@ -299,8 +299,9 @@ final class AniListService {
     /// calendar possible rather than a list of weekdays.
     func airingSchedule(from start: Date, to end: Date) async throws -> [AniListAiringEntry] {
         let query = """
-        query ($start: Int, $end: Int) {
-          Page(page: 1, perPage: 50) {
+        query ($start: Int, $end: Int, $page: Int) {
+          Page(page: $page, perPage: 50) {
+            pageInfo { hasNextPage }
             airingSchedules(airingAt_greater: $start, airingAt_lesser: $end, sort: TIME) {
               episode
               airingAt
@@ -320,14 +321,12 @@ final class AniListService {
           }
         }
         """
-        let variables: [String: Any] = [
-            "start": Int(start.timeIntervalSince1970),
-            "end": Int(end.timeIntervalSince1970)
-        ]
-        let data = try await post(query: query, variables: variables)
-
         struct SchedulePage: Decodable {
+            let pageInfo: PageInfo
             let airingSchedules: [Schedule]
+        }
+        struct PageInfo: Decodable {
+            let hasNextPage: Bool?
         }
         struct ResponseData: Decodable {
             let Page: SchedulePage
@@ -341,8 +340,24 @@ final class AniListService {
             let data: ResponseData?
         }
 
-        let decoded = try JSONDecoder().decode(Response.self, from: data)
-        return (decoded.data?.Page.airingSchedules ?? []).compactMap { entry in
+        // A week runs to more than one page of 50; without the rest, its last days came up empty.
+        var schedules: [Schedule] = []
+        for page in 1...5 {
+            let variables: [String: Any] = [
+                "start": Int(start.timeIntervalSince1970),
+                "end": Int(end.timeIntervalSince1970),
+                "page": page
+            ]
+            do {
+                let decoded = try JSONDecoder().decode(Response.self, from: try await post(query: query, variables: variables))
+                schedules += decoded.data?.Page.airingSchedules ?? []
+                guard decoded.data?.Page.pageInfo.hasNextPage == true else { break }
+            } catch where !schedules.isEmpty {
+                // The days already here are worth showing.
+                break
+            }
+        }
+        return schedules.compactMap { entry in
             guard let media = entry.media else { return nil }
             return AniListAiringEntry(
                 media: media,

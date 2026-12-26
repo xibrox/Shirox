@@ -46,13 +46,12 @@ struct BrowseView: View {
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 12) {
                         ForEach(vm.items, id: \.uniqueId) { media in
-                            NavigationLink {
+                            CardLink {
                                 AniListDetailView(mediaId: media.id, preloadedMedia: media)
-                            } label: {
+                            } card: {
                                 AniListCardView(media: media)
                             }
                             .contentShape(Rectangle())
-                            .buttonStyle(BrowseCardPressStyle())
                         }
 
                         // Infinite scroll sentinel
@@ -80,13 +79,5 @@ struct BrowseView: View {
         .navigationBarTitleDisplayMode(.large)
         #endif
         .task { await vm.loadMore() }
-    }
-}
-
-private struct BrowseCardPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

@@ -29,15 +29,6 @@ enum SequelNavigation {
 
 // MARK: - Circular Button Style (uniform size & appearance)
 
-struct CircularButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
-            .opacity(configuration.isPressed ? 0.88 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-}
-
 // MARK: - Controls Animation
 
 extension Animation {
@@ -1373,7 +1364,7 @@ struct PlayerView: View {
             isLandscape: isLandscape
         )
         .macPlayerControls(airPlay: macAirPlayPlayer, isPictureInPicture: macPictureInPicture)
-        .buttonStyle(CircularButtonStyle())
+        .buttonStyle(PressStyle(scale: 0.94))
     }
 
     #if os(macOS)
@@ -1452,7 +1443,7 @@ struct PlayerView: View {
                 showsSkipButton: pipFit?.skipButton ?? true
             )
         }
-        .buttonStyle(CircularButtonStyle())
+        .buttonStyle(PressStyle(scale: 0.94))
     }
 
     /// What fits in the Mac's Picture in Picture window, by its size; nil out of it.
@@ -1497,7 +1488,7 @@ struct PlayerView: View {
             compact: macPictureInPicture,
             showsSkipButtons: pictureInPictureFit(size)?.skipButtons ?? true
         )
-        .buttonStyle(CircularButtonStyle())
+        .buttonStyle(PressStyle(scale: 0.94))
     }
 
     @ViewBuilder

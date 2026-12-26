@@ -154,7 +154,7 @@ struct EpisodeRowView: View {
             .contentShape(RoundedRectangle(cornerRadius: 14))
             .opacity(isSelectionMode && (downloadState == .completed || downloadState == .downloading || downloadState == .pending) ? 0.5 : 1.0)
         }
-        .buttonStyle(EpisodePressStyle())
+        .buttonStyle(PressStyle(scale: 0.97))
         .contextMenu {
             if !isSelectionMode {
                 if isComplete {
@@ -199,14 +199,5 @@ struct EpisodeRowView: View {
                 }
             }
         }
-    }
-}
-
-private struct EpisodePressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
-            .opacity(configuration.isPressed ? 0.92 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

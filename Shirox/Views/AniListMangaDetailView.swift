@@ -27,19 +27,23 @@ struct AniListMangaDetailView: View {
                 ContentUnavailableView("detail.no_manga_module",
                     systemImage: "book.closed",
                     description: Text("detail.install_a_manga_module_in"))
+                    .fullScreenState()
             } else if phase == .notFound {
                 ContentUnavailableView("detail.not_found",
                     systemImage: "magnifyingglass",
                     description: Text("detail.no_match_for_this_title"))
+                    .fullScreenState()
             } else if case .error(let msg) = phase {
                 ContentUnavailableView("common.couldnt_load",
                     systemImage: "exclamationmark.triangle", description: Text(msg))
+                    .fullScreenState()
             } else {
                 VStack(spacing: 12) {
                     ProgressView().scaleEffect(1.2)
                     Text("common.loading").font(.subheadline).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .fullScreenState()
             }
         }
         .task { await resolve() }

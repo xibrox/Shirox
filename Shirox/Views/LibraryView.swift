@@ -44,6 +44,14 @@ struct LibraryView: View {
     #else
     @AppStorage("libraryGridLayout") private var gridLayout = false
     #endif
+    #if os(iOS)
+    /// An iPhone's poster wall, instead of rows.
+    @AppStorage("libraryWallLayout") private var wallLayout = true
+    @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @State private var isSearchingWall = false
+    @State private var isWallScrolled = false
+    @ObservedObject private var continueWatching = ContinueWatchingManager.shared
+    #endif
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     /// The title a grid card opened: cards share a List row, so they navigate from code.
     @State private var gridDestination: LibraryEntry?
@@ -52,13 +60,6 @@ struct LibraryView: View {
     @State private var libraryWidth: CGFloat = 1_000
     #endif
     @AppStorage("localScoreFormat") private var localScoreFormatRaw: String = ScoreFormat.point10Decimal.rawValue
-
-    #if os(iOS)
-        private let toolbarItemPlacement: [ToolbarItemPlacement] = [ToolbarItemPlacement.topBarLeading, ToolbarItemPlacement.topBarTrailing]
-    #else
-        // TDOO: fix toolbar placement
-        private let toolbarItemPlacement: [ToolbarItemPlacement] = [ToolbarItemPlacement.automatic, ToolbarItemPlacement.automatic]
-    #endif
 
     private var sortOrder: LibrarySortOrder {
         LibrarySortOrder(rawValue: sortOrderRaw) ?? .score
@@ -79,6 +80,8 @@ struct LibraryView: View {
     // Manga navigation: provider-synced rows resolve to a module asynchronously,
     // so manga taps drive a programmatic NavigationLink rather than an eager one.
     @State private var pendingMangaItem: SearchItem?
+    /// The module the manga was saved from, which its page has to load it with.
+    @State private var pendingMangaModuleId: String?
     @State private var mangaLinkActive = false
     @State private var resolvingMangaId: Int?
     @State private var pendingAniListMangaMedia: Media?
@@ -233,32 +236,7 @@ struct LibraryView: View {
 
     private var sortMenu: some View {
         Menu {
-            Section("common.sort_by") {
-                ForEach(LibrarySortOrder.allCases) { order in
-                    Button {
-                        if sortOrder == order { sortAscending.toggle() } else { sortOrderRaw = order.rawValue; sortAscending = false }
-                    } label: {
-                        HStack {
-                            Text(order.title)
-                            if sortOrder == order {
-                                IconView(sortAscending ? "chevron.up" : "chevron.down")
-                            }
-                        }
-                    }
-                }
-            }
-            Section {
-                Toggle(isOn: $newEpisodesFirst) {
-                    Label("library.new_episodes_first", icon: "sparkles.tv")
-                }
-            }
-            Section("settings.layout") {
-                Picker("settings.layout", selection: $gridLayout) {
-                    Label("library.list", icon: "list.bullet").tag(false)
-                    Label("library.grid", icon: "square.grid.3x2").tag(true)
-                }
-                .pickerStyle(.inline)
-            }
+            sortMenuContent
         } label: {
             HStack(spacing: 3) {
                 IconView("arrow.up.arrow.down")
@@ -266,6 +244,44 @@ struct LibraryView: View {
                 IconView(sortAscending ? "chevron.up" : "chevron.down")
                     .font(.caption)
             }
+        }
+    }
+
+    /// Whether the picked layout is the posters one: the wall on an iPhone, the grid elsewhere.
+    private var postersLayout: Binding<Bool> {
+        #if os(iOS)
+        if DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass) { return $wallLayout }
+        #endif
+        return $gridLayout
+    }
+
+    @ViewBuilder
+    private var sortMenuContent: some View {
+        Section("common.sort_by") {
+            ForEach(LibrarySortOrder.allCases) { order in
+                Button {
+                    if sortOrder == order { sortAscending.toggle() } else { sortOrderRaw = order.rawValue; sortAscending = false }
+                } label: {
+                    HStack {
+                        Text(order.title)
+                        if sortOrder == order {
+                            IconView(sortAscending ? "chevron.up" : "chevron.down")
+                        }
+                    }
+                }
+            }
+        }
+        Section {
+            Toggle(isOn: $newEpisodesFirst) {
+                Label("library.new_episodes_first", icon: "sparkles.tv")
+            }
+        }
+        Section("settings.layout") {
+            Picker("settings.layout", selection: postersLayout) {
+                Label("library.list", icon: "list.bullet").tag(false)
+                Label("library.grid", icon: "square.grid.3x2").tag(true)
+            }
+            .pickerStyle(.inline)
         }
     }
 
@@ -576,6 +592,7 @@ struct LibraryView: View {
                 title: entry.media.title.displayTitle,
                 image: entry.media.coverImage.thumb ?? "",
                 href: source.detailHref ?? "")
+            pendingMangaModuleId = source.moduleId
             mangaLinkActive = true
         } else {
             pendingAniListMangaMedia = entry.media
@@ -971,7 +988,7 @@ struct LibraryView: View {
         Button { openFromGrid(entry) } label: {
             LibraryGridCard(entry: entry, scoreFormat: scoreFormat)
         }
-        .buttonStyle(LibraryCardButtonStyle())
+        .buttonStyle(PressStyle())
         .overlay(alignment: .topLeading) {
             // Over the poster's corner, outside the card's own button so it isn't swallowed.
             GeometryReader { geo in
@@ -992,14 +1009,7 @@ struct LibraryView: View {
         }
         .zoomSource(entry.id, in: sheetZoom)
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12))
-        .contextMenu {
-            FullTitleMenuItems(entry.media.title.displayTitle)
-            Button { openFromGrid(entry) } label: { Label("library.open", icon: "arrow.up.right") }
-            Button { editEntry(entry) } label: { Label("library.edit", icon: "pencil") }
-            if let quick = quickProgress(entry) {
-                Button { Task { await quick.run() } } label: { Label(quick.title, icon: quick.icon) }
-            }
-        }
+        .contextMenu { entryMenu(entry) }
     }
     #endif
 
@@ -1017,14 +1027,7 @@ struct LibraryView: View {
                         .zoomSource(entry.id, in: sheetZoom)
                         .contentShape(Rectangle())
                         .onTapGesture { openFromGrid(entry) }
-                        .contextMenu {
-                            FullTitleMenuItems(entry.media.title.displayTitle)
-                            Button { openFromGrid(entry) } label: { Label("library.open", icon: "arrow.up.right") }
-                            Button { editEntry(entry) } label: { Label("library.edit", icon: "pencil") }
-                            if let quick = quickProgress(entry) {
-                                Button { Task { await quick.run() } } label: { Label(quick.title, icon: quick.icon) }
-                            }
-                        }
+                        .contextMenu { entryMenu(entry) }
                 }
                 // Keeps a short last line's posters the same size as the rest.
                 ForEach(line.count..<columns, id: \.self) { _ in
@@ -1036,6 +1039,183 @@ struct LibraryView: View {
             .listRowSeparator(.hidden)
             #endif
             .listRowBackground(Color.clear)
+        }
+    }
+
+    #if os(iOS)
+    // MARK: - Poster wall
+
+    private var usesWall: Bool {
+        wallLayout && DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+    }
+
+    private var wall: some View {
+        GeometryReader { geo in
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 0) {
+                    if showsLibraryList {
+                        // One title fills the screen, on under the tab bar.
+                        let covered = displayedEntries.count == 1 && simklSearchRequest == nil ? geo.safeAreaInsets.bottom : 0
+                        PosterWall(items: displayedEntries, id: \.media.id, width: geo.size.width,
+                                   fillHeight: geo.safeAreaInsets.top + geo.size.height + covered) { entry, size, isLead in
+                            wallTile(entry, size: size, isLead: isLead, coveredHeight: covered)
+                        }
+                        .padding(.bottom, -covered)
+                    } else {
+                        statusContent
+                            .frame(maxWidth: .infinity, minHeight: geo.safeAreaInsets.top + geo.size.height)
+                    }
+                    if let request = simklSearchRequest {
+                        Button { simklSearch = request } label: {
+                            Label("library.search_simkl_for \(request.query)", icon: "magnifyingglass")
+                                .frame(minHeight: 44)
+                        }
+                        .padding(.top, 16)
+                    }
+                }
+                .padding(.bottom, geo.safeAreaInsets.bottom + 2)
+                .reportsScrolled(past: 220, to: $isWallScrolled)
+            }
+            .hideScrollEdgeEffect(.top)
+            .gooeyRefreshable { await refreshLibrary() }
+            .ignoresSafeArea()
+            // Another list, or a search's results, starts from its top.
+            .id("\(vm.source)-\(vm.mediaType)-\(vm.selectedCustomList ?? vm.selectedStatus.rawValue)-\(searchText.isEmpty)")
+            .overlay(alignment: .top) { wallHeader(topInset: geo.safeAreaInsets.top) }
+        }
+        .background(Color.black.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        .environment(\.usesFullScreenStates, true)
+    }
+
+    /// Under the bar's list name and buttons: the kinds as words, or the search field.
+    private func wallHeader(topInset: CGFloat) -> some View {
+        Group {
+            if isSearchingWall {
+                WallSearchField(prompt: "library.search_library", text: $searchText)
+            } else {
+                HStack(spacing: 24) {
+                    ForEach(vm.source.mediaKinds, id: \.self) { kind in
+                        Button { vm.selectMediaType(kind) } label: {
+                            Text(kind.pillTitle)
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(.white.opacity(vm.mediaType == kind ? 1 : 0.6))
+                                .shadow(color: .black.opacity(0.4), radius: 4)
+                                .frame(height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .pressable()
+                        .accessibilityAddTraits(vm.mediaType == kind ? .isSelected : [])
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(.horizontal, FullScreenMetrics.margin)
+        .wallHeaderShade(topInset: topInset, isScrolled: isWallScrolled)
+    }
+
+    private func wallTile(_ entry: LibraryEntry, size: CGSize, isLead: Bool, coveredHeight: CGFloat) -> some View {
+        let card = LibraryGridCard(entry: entry, scoreFormat: scoreFormat)
+        let resumable = isLead && !entry.media.isManga ? resumeItem(for: entry) : nil
+        return Button { openFromGrid(entry) } label: {
+            PosterWallTile(title: entry.media.title.displayTitle,
+                           imageURL: entry.media.coverImage.extraLarge ?? entry.media.coverImage.large ?? "",
+                           tvdbID: entry.media.usesTVDBArtwork ? (entry.media.id, entry.media.provider) : nil,
+                           size: size, isLead: isLead, progressText: card.progressText,
+                           fraction: card.fraction, coveredHeight: coveredHeight,
+                           onPlay: resumable.map { item in { ContinueWatchingResume.resume(item) } })
+        }
+        .buttonStyle(FullScreenPageStyle())
+        .overlay(alignment: .topTrailing) {
+            // The large one's corner is under the bar.
+            if !isLead { NewEpisodesBadge(entry: entry).padding(10) }
+        }
+        .zoomSource(entry.id, in: sheetZoom, cornerRadius: 0)
+        .accessibilityLabel(Text(verbatim: "\(entry.media.title.displayTitle), \(card.progressText)"))
+        .contextMenu { entryMenu(entry) }
+    }
+
+    /// The saved episode to go on with, when it has a stream to play.
+    private func resumeItem(for entry: LibraryEntry) -> ContinueWatchingItem? {
+        continueWatching.items.first { item in
+            guard !item.streamUrl.isEmpty else { return false }
+            switch entry.media.provider {
+            case .anilist: return item.aniListID == entry.media.id
+            case .mal: return item.malID == entry.media.id
+            default: return false
+            }
+        }
+    }
+
+    /// The bar's left side: the list on screen, which opens the choice of lists.
+    private var wallListMenu: some View {
+        Menu { statusMenuContent } label: {
+            HStack(spacing: 6) {
+                Text(vm.selectedCustomList ?? vm.selectedStatus.displayName(for: vm.mediaType))
+                    .font(.system(size: 26, weight: .heavy))
+                    .tracking(-0.6)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                IconView("chevron.down").font(.system(size: 15, weight: .bold))
+            }
+            .foregroundStyle(.white)
+        }
+    }
+
+    private var wallSearchButton: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                isSearchingWall.toggle()
+                if !isSearchingWall { searchText = "" }
+            }
+        } label: {
+            IconView(isSearchingWall ? "xmark" : "magnifyingglass").font(.system(size: 17, weight: .semibold))
+        }
+        .accessibilityLabel(isSearchingWall ? LocalizedStringKey("common.cancel") : LocalizedStringKey("common.search"))
+    }
+
+    /// Everything the rows' header has that the wall's bar has no room for.
+    private var wallOptionsMenu: some View {
+        Menu {
+            LibrarySourceSwitcher(selected: vm.source, isMenu: true) { vm.selectSource($0) }
+            if !availableGenres.isEmpty {
+                Menu("library.genres") { genreMenuContent }
+            }
+            Menu("common.sort_by") { sortMenuContent }
+            Section {
+                if isActiveProviderAuthenticated {
+                    if activeProviderType == .anilist {
+                        Button {
+                            anilistAuth.unreadNotificationCount = 0
+                            showNotifications = true
+                        } label: { Label("profile.notifications", icon: "bell") }
+                    }
+                    // There is no Simkl profile.
+                    if activeProviderType != .simkl {
+                        Button { showProfile = true } label: { Label("common.profile", icon: "person.circle") }
+                    }
+                } else {
+                    Menu("library.sign_in") { signInMenuItems }
+                }
+            }
+        } label: {
+            IconView("slider.horizontal.3")
+                .font(.system(size: 17, weight: .semibold))
+                .notificationBadge(count: activeProviderType == .anilist ? anilistAuth.unreadNotificationCount : 0)
+        }
+        .accessibilityLabel("player.more_settings")
+    }
+    #endif
+
+    /// What holding a poster offers.
+    @ViewBuilder
+    private func entryMenu(_ entry: LibraryEntry) -> some View {
+        FullTitleMenuItems(entry.media.title.displayTitle)
+        Button { openFromGrid(entry) } label: { Label("library.open", icon: "arrow.up.right") }
+        Button { editEntry(entry) } label: { Label("library.edit", icon: "pencil") }
+        if let quick = quickProgress(entry) {
+            Button { Task { await quick.run() } } label: { Label(quick.title, icon: quick.icon) }
         }
     }
 
@@ -1089,7 +1269,9 @@ struct LibraryView: View {
             #if os(iOS)
             // One List (or, laid out as a grid, one scroll view) in every state, the header rows
             // included — see `entriesList`.
-            if gridLayout {
+            if usesWall {
+                wall
+            } else if gridLayout {
                 gridScroll
             } else {
                 entriesList
@@ -1119,7 +1301,7 @@ struct LibraryView: View {
         // rows to the AniList-backed page, which resolves a module itself and keeps the
         // AniList metadata and relations.
         .navigationDestinationCompat(isPresented: $mangaLinkActive) {
-            if let item = pendingMangaItem { MangaDetailView(item: item) }
+            if let item = pendingMangaItem { MangaDetailView(item: item, moduleId: pendingMangaModuleId) }
         }
         .navigationDestinationCompat(isPresented: $aniListMangaLinkActive) {
             if let m = pendingAniListMangaMedia { AniListMangaDetailView(mediaId: m.id, preloadedMedia: m) }
@@ -1141,8 +1323,25 @@ struct LibraryView: View {
         .navigationDestinationCompat(isPresented: $gridLinkActive) {
             if let entry = gridDestination { rowDestination(entry) }
         }
-        .toolbarZoomSource("sort", in: sheetZoom, placement: toolbarItemPlacement[0]) { sortMenu }
-        .toolbarZoomSource("account", in: sheetZoom, placement: toolbarItemPlacement[1]) { accountToolbarItem }
+        #if os(iOS)
+        .toolbarZoomSource("sort", in: sheetZoom, placement: .topBarLeading, isBare: usesWall) {
+            if usesWall { wallListMenu } else { sortMenu }
+        }
+        .toolbarZoomSource("account", in: sheetZoom, placement: .topBarTrailing) {
+            if usesWall {
+                HStack(spacing: 18) {
+                    wallSearchButton
+                    wallOptionsMenu
+                }
+                .padding(.horizontal, 6)
+            } else {
+                accountToolbarItem
+            }
+        }
+        #else
+        .toolbarZoomSource("sort", in: sheetZoom, placement: .automatic) { sortMenu }
+        .toolbarZoomSource("account", in: sheetZoom, placement: .automatic) { accountToolbarItem }
+        #endif
         .task { await vm.autoRefreshIfNeeded() }
         .task(id: vm.entries.map(\.media.uniqueId)) { await newEpisodes.observe(vm.entries) }
         #if os(iOS)
@@ -1171,9 +1370,7 @@ struct LibraryView: View {
             Task { await vm.refresh() }
         }
         #if os(iOS)
-        .navigationTitle("common.library")
-        .navigationBarTitleDisplayMode(.large)
-        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: String(localized: "library.search_library"))
+        .modifier(LibraryBarStyle(isWall: usesWall, searchText: $searchText))
         #elseif os(macOS)
         .navigationTitle("common.library")
         // The window toolbar's field filters the library (see `MacToolbarSearch`).
@@ -1390,11 +1587,34 @@ extension MediaKind {
 
 /// A title in the Library's grid: its poster with score and a progress bar, its name and
 /// where the viewer is below.
+#if os(iOS)
+/// The bar's title and search field, or over the poster wall a clear bar with white buttons.
+private struct LibraryBarStyle: ViewModifier {
+    let isWall: Bool
+    @Binding var searchText: String
+
+    func body(content: Content) -> some View {
+        if isWall {
+            content
+                .navigationTitle("")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackgroundHidden()
+                .modifier(DarkBars(isActive: true))
+        } else {
+            content
+                .navigationTitle("common.library")
+                .navigationBarTitleDisplayMode(.large)
+                .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: String(localized: "library.search_library"))
+        }
+    }
+}
+#endif
+
 private struct LibraryGridCard: View {
     let entry: LibraryEntry
     var scoreFormat: ScoreFormat = .point10Decimal
 
-    private var progressText: String {
+    var progressText: String {
         if let kind = entry.media.simklTitleKind {
             return kind == .movie ? SimklTitleLabels.movieLine(entry.media) : SimklTitleLabels.showProgress(entry)
         }
@@ -1404,7 +1624,7 @@ private struct LibraryGridCard: View {
     }
 
     /// How far through, when the total's known and there's something to show.
-    private var fraction: Double? {
+    var fraction: Double? {
         guard entry.showsProgressBar, let total = entry.media.episodes, total > 0 else { return nil }
         return min(Double(entry.progress) / Double(total), 1)
     }
@@ -1512,16 +1732,6 @@ private struct NewEpisodesBadge: View {
                 .accessibilityLabel(isNew ? "\(count) new episodes, new since you last opened it"
                                           : "\(count) episodes to watch")
         }
-    }
-}
-
-/// A gentle press for a grid card, in place of a List row's grey highlight.
-private struct LibraryCardButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.8), value: configuration.isPressed)
     }
 }
 

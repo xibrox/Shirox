@@ -75,15 +75,6 @@ enum ProfilePhotoCache {
     }
 }
 
-/// Shrinks a little while pressed, without the plain style's fading.
-private struct PressScaleStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
-    }
-}
-
 // MARK: - Host
 
 /// The app's content, rebuilt on every profile switch, with the profile picker over it.
@@ -233,7 +224,7 @@ struct ProfilePickerView: View {
                     .frame(width: 40, height: 40)
                     .mediaGlassChrome(Circle(), enabled: liquidGlass, off: Color.white.opacity(0.15))
             }
-            .buttonStyle(PressScaleStyle())
+            .buttonStyle(PressStyle(scale: 0.94))
             .accessibilityLabel(managing ? String(localized: "common.done") : String(localized: "profile.close"))
             .keyboardShortcut(.cancelAction)
         }
@@ -253,7 +244,7 @@ struct ProfilePickerView: View {
                                 .frame(width: 26, height: 26)
                                 .overlay(Circle().strokeBorder(.white, lineWidth: themeHex == hex ? 2.5 : 0).padding(-4))
                         }
-                        .buttonStyle(PressScaleStyle())
+                        .buttonStyle(PressStyle(scale: 0.94))
                         .accessibilityLabel("profile.background_colour")
                     }
                 }
@@ -276,7 +267,7 @@ struct ProfilePickerView: View {
                     .padding(.vertical, 12)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(PressScaleStyle())
+            .buttonStyle(PressStyle(scale: 0.94))
         }
         .padding(.bottom, 24)
     }
@@ -315,7 +306,7 @@ struct ProfilePickerView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(PressScaleStyle())
+        .buttonStyle(PressStyle(scale: 0.94))
         .accessibilityLabel(managing ? String(localized: "common.edit_name \(profile.name)") : isActive ? "\(profile.name), current" : String(localized: "profile.switch_to \(profile.name)"))
     }
 
@@ -336,7 +327,7 @@ struct ProfilePickerView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(PressScaleStyle())
+        .buttonStyle(PressStyle(scale: 0.94))
     }
 
     private func switchingCover(_ profile: AppProfile) -> some View {

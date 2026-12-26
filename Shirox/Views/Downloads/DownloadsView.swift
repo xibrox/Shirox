@@ -43,6 +43,12 @@ struct DownloadsView: View {
     @AppStorage("downloadsSortOrder") private var sortOrder: SortOrder = .title
     @State private var searchText = ""
     @State private var storage: StorageUsage?
+    #if os(iOS)
+    @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var isSearchingWall = false
+    @State private var isWallScrolled = false
+    #endif
 
     private var showsAnime: Bool { kindFilter != .manga }
     private var showsManga: Bool { kindFilter != .anime }
@@ -303,40 +309,21 @@ struct DownloadsView: View {
                         systemImage: "arrow.down.circle",
                         description: Text("downloads.episodes_and_chapters_you_download")
                     )
+                    .fullScreenState()
                 } else {
-                    List {
-                        overviewSection
-
-                        if !hasVisibleResults {
-                            Section {
-                                if searchText.isEmpty {
-                                    ContentUnavailableView(
-                                        kindFilter == .manga ? "downloads.no_manga_downloads" : "downloads.no_anime_downloads",
-                                        systemImage: kindFilter == .manga ? "book.closed" : "play.rectangle",
-                                        description: Text("downloads.nothing_of_this_kind_has")
-                                    )
-                                } else {
-                                    ContentUnavailableView.search(text: searchText)
-                                }
-                            }
-                            .listRowBackground(Color.clear)
-                        }
-
-                        if showsAnime { animeSections }
-                        if showsManga { mangaSections }
-                    }
-                    .softScrollEdges()
                     #if os(iOS)
-                    .listStyle(.insetGrouped)
+                    if usesWall { wall } else { list }
                     #else
-                    .listStyle(.inset)
+                    list
                     #endif
-                    .searchable(text: $searchText, prompt: String(localized: "downloads.search_downloads"))
-                    .animation(.default, value: kindFilter)
                 }
             }
+            #if os(iOS)
+            .modifier(DownloadsBar(isWall: usesWall, hasItems: hasAnything, sortOrder: $sortOrder) { wallSearchButton })
+            #else
             .navigationTitle("common.downloads")
             .modifier(SortToolbar(isShown: hasAnything, sortOrder: $sortOrder))
+            #endif
             // Re-measured whenever something finishes or is removed, off the main thread: an
             // HLS download is thousands of segment files.
             .task(id: storageKey) {
@@ -363,6 +350,30 @@ struct DownloadsView: View {
         }
     }
 
+    private var list: some View {
+        List {
+            overviewSection
+
+            if !hasVisibleResults {
+                Section {
+                    nothingToShow
+                }
+                .listRowBackground(Color.clear)
+            }
+
+            if showsAnime { animeSections }
+            if showsManga { mangaSections }
+        }
+        .softScrollEdges()
+        #if os(iOS)
+        .listStyle(.insetGrouped)
+        #else
+        .listStyle(.inset)
+        #endif
+        .searchable(text: $searchText, prompt: String(localized: "downloads.search_downloads"))
+        .animation(.default, value: kindFilter)
+    }
+
     private var storageKey: String {
         let anime = dm.items.filter { $0.state == .completed }.count
         let manga = mdm.items.filter { $0.state == .completed }.count
@@ -387,6 +398,369 @@ struct DownloadsView: View {
                 .pickerStyle(.segmented)
                 .listRowSeparator(.hidden)
             }
+        }
+    }
+
+    // MARK: - A downloaded title: its page and menu
+
+    private func snapshot(of group: MediaGroup, moduleId: String) -> DownloadedMediaSnapshot {
+        DownloadedMediaSnapshotStore.shared.snapshot(mediaTitle: group.mediaTitle, moduleId: moduleId)
+            ?? DownloadedMediaSnapshotStore.shared.backfill(mediaTitle: group.mediaTitle, moduleId: moduleId, items: group.items)
+    }
+
+    /// The saved poster first: the remote one doesn't load offline, which is exactly when this
+    /// tab gets used.
+    private func posterURL(of group: MediaGroup, snapshot: DownloadedMediaSnapshot) -> String {
+        snapshot.posterFile
+            .map { DownloadedMediaSnapshotStore.shared.localFileURL(in: snapshot, relative: $0).absoluteString }
+            ?? group.imageUrl
+    }
+
+    private func page(of group: MediaGroup, snapshot: DownloadedMediaSnapshot, moduleId: String) -> some View {
+        DetailView(
+            item: SearchItem(title: snapshot.mediaTitle, image: posterURL(of: group, snapshot: snapshot),
+                             href: group.items.first?.detailHref ?? ""),
+            offlineSnapshot: snapshot,
+            moduleId: moduleId,
+            aniListID: snapshot.aniListID
+        )
+        .task {
+            // One-shot auto-upgrade for snapshots written by the pre-v2 enrichment pipeline.
+            // Fire-and-forget: the view renders whatever's on disk now and re-renders when the
+            // upgrade persists.
+            if snapshot.schemaVersion < DownloadedMediaSnapshot.currentSchemaVersion {
+                await DownloadedMediaSnapshotStore.shared.reenrichIfStale(mediaKey: snapshot.mediaKey)
+            }
+        }
+    }
+
+    private func page(of group: MangaGroup) -> some View {
+        MangaDetailView(
+            item: SearchItem(title: group.mangaTitle, image: group.coverImage, href: group.id),
+            offlineChapters: mdm.downloadedChapters(forMangaHref: group.id),
+            moduleId: group.moduleId.isEmpty ? nil : group.moduleId)
+    }
+
+    private func askToDelete(_ group: MediaGroup) {
+        pendingGroupDelete = PendingGroupDelete(title: group.mediaTitle, count: group.items.count, unit: "episode") {
+            dm.removeAll(group.items)
+        }
+    }
+
+    private func askToDelete(_ group: MangaGroup) {
+        pendingGroupDelete = PendingGroupDelete(title: group.mangaTitle, count: group.items.count, unit: "chapter") {
+            mdm.removeAll(group.items)
+        }
+    }
+
+    @ViewBuilder
+    private func groupMenu(_ group: MediaGroup) -> some View {
+        FullTitleMenuItems(group.mediaTitle)
+        if let file = group.items.lazy.compactMap({ dm.fileURL(for: $0) }).first {
+            DownloadFolderMenuItem(file: file)
+        }
+        Button(role: .destructive) { askToDelete(group) } label: {
+            Label("downloads.delete_episodes \(group.items.count)", icon: "trash")
+        }
+    }
+
+    @ViewBuilder
+    private func groupMenu(_ group: MangaGroup) -> some View {
+        FullTitleMenuItems(group.mangaTitle)
+        Button(role: .destructive) { askToDelete(group) } label: {
+            Label("downloads.delete_chapters \(group.items.count)", icon: "trash")
+        }
+    }
+
+    @ViewBuilder
+    private func progressMenu(_ item: DownloadItem) -> some View {
+        if item.state != .downloading {
+            Button { dm.prioritize(item) } label: {
+                Label("downloads.download_next", icon: "arrow.up.to.line")
+            }
+        }
+        if item.state == .paused {
+            Button { dm.resumeDownload(item) } label: { Label("downloads.resume", icon: "play.fill") }
+        } else {
+            Button { dm.pause(item) } label: { Label("downloads.pause", icon: "pause.fill") }
+        }
+        Button(role: .destructive) { dm.remove(item) } label: {
+            Label("downloads.cancel_download", icon: "xmark")
+        }
+    }
+
+    #if os(iOS)
+    // MARK: - Poster wall
+
+    private var usesWall: Bool {
+        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+    }
+
+    /// One downloaded title on the wall, a show or a manga.
+    private struct WallTitle: Identifiable {
+        let id: String
+        let title: String
+        let imageURL: String
+        let progressText: String
+        let fraction: Double
+        let date: Date
+        let page: () -> AnyView
+        let menu: () -> AnyView
+    }
+
+    private var wallTitles: [WallTitle] {
+        var titles: [WallTitle] = []
+        if showsAnime {
+            for module in moduleGroups {
+                for group in module.mediaGroups {
+                    let snap = snapshot(of: group, moduleId: module.id)
+                    let watched = watchedCount(group, moduleId: module.id, aniListID: snap.aniListID)
+                    titles.append(WallTitle(
+                        id: "\(module.id)/\(group.id)", title: group.mediaTitle, imageURL: posterURL(of: group, snapshot: snap),
+                        progressText: watched == 0 ? String(localized: "downloads.episodes_count \(group.items.count)")
+                                                   : String(localized: "downloads.count_of_watched \(watched) \(group.items.count)"),
+                        fraction: Double(watched) / Double(max(group.items.count, 1)), date: group.lastDownloaded,
+                        page: { AnyView(page(of: group, snapshot: snap, moduleId: module.id)) },
+                        menu: { AnyView(groupMenu(group)) }))
+                }
+            }
+        }
+        if showsManga {
+            for module in mangaModuleGroups {
+                for group in module.mangaGroups {
+                    let read = readCount(group)
+                    titles.append(WallTitle(
+                        id: "\(module.id)/\(group.id)", title: group.mangaTitle, imageURL: group.coverImage,
+                        progressText: read == 0 ? String(localized: "downloads.chapters_count \(group.items.count)")
+                                                : String(localized: "downloads.count_of_read \(read) \(group.items.count)"),
+                        fraction: Double(read) / Double(max(group.items.count, 1)), date: group.lastDownloaded,
+                        page: { AnyView(page(of: group)) },
+                        menu: { AnyView(groupMenu(group)) }))
+                }
+            }
+        }
+        return sortGroups(titles, title: \.title, date: \.date)
+    }
+
+    private var wall: some View {
+        let titles = wallTitles
+        let isActive = (showsAnime && !inProgress.isEmpty) || (showsManga && !mangaInProgress.isEmpty)
+        let hasFailed = (showsAnime && !failed.isEmpty) || (showsManga && !mangaFailed.isEmpty)
+        return GeometryReader { geo in
+            ScrollView(showsIndicators: false) {
+                LazyVStack(spacing: 0) {
+                    if isActive || titles.isEmpty {
+                        // Nothing here to run under the bar and the header.
+                        Color.clear.frame(height: geo.safeAreaInsets.top + 52)
+                    }
+                    if isActive { wallActive }
+                    if !titles.isEmpty {
+                        PosterWall(items: titles, id: \.id, width: geo.size.width,
+                                   // Leaves the space summary its room above the tab bar.
+                                   fillHeight: isActive || hasFailed ? 0 : geo.safeAreaInsets.top + geo.size.height - 112) { title, size, isLead in
+                            NavigationLink { title.page() } label: {
+                                PosterWallTile(title: title.title, imageURL: title.imageURL, size: size, isLead: isLead,
+                                               progressText: title.progressText,
+                                               fraction: title.fraction > 0 ? title.fraction : nil)
+                            }
+                            .buttonStyle(FullScreenPageStyle())
+                            .accessibilityLabel(Text(verbatim: "\(title.title), \(title.progressText)"))
+                            .contextMenu { title.menu() }
+                        }
+                    } else if !hasVisibleResults {
+                        nothingToShow
+                            .frame(minHeight: geo.size.height * 0.7)
+                    }
+                    wallFailed
+                    StorageSummaryRow(
+                        usage: storage,
+                        episodeCount: dm.items.filter { $0.state == .completed }.count,
+                        chapterCount: mdm.items.filter { $0.state == .completed }.count,
+                        animeColor: .white
+                    )
+                    .padding(FullScreenMetrics.margin)
+                }
+                .padding(.bottom, geo.safeAreaInsets.bottom)
+                .reportsScrolled(past: isActive ? 10 : 220, to: $isWallScrolled)
+            }
+            .hideScrollEdgeEffect(.top)
+            .ignoresSafeArea()
+            .id("\(kindFilter)-\(searchText.isEmpty)")
+            .overlay(alignment: .top) { wallHeader(topInset: geo.safeAreaInsets.top) }
+        }
+        .background(Color.black.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        .environment(\.usesFullScreenStates, true)
+    }
+
+    /// The kinds as words with the space they take, or the search field.
+    private func wallHeader(topInset: CGFloat) -> some View {
+        Group {
+            if isSearchingWall {
+                WallSearchField(prompt: "downloads.search_downloads", text: $searchText)
+            } else {
+                HStack(spacing: 24) {
+                    if !dm.items.isEmpty && !mdm.items.isEmpty {
+                        ForEach(KindFilter.allCases) { kind in
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.22)) { kindFilter = kind }
+                            } label: {
+                                Text(kind.title)
+                                    .font(.system(size: 17, weight: .bold))
+                                    .foregroundStyle(.white.opacity(kindFilter == kind ? 1 : 0.6))
+                                    .frame(height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .pressable()
+                            .accessibilityAddTraits(kindFilter == kind ? .isSelected : [])
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    if let storage {
+                        Text(StorageSummaryRow.format(storage.totalBytes))
+                            .font(.system(size: 15, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.8))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .shadow(color: .black.opacity(0.4), radius: 4)
+                .frame(height: 44)
+            }
+        }
+        .padding(.horizontal, FullScreenMetrics.margin)
+        .wallHeaderShade(topInset: topInset, isScrolled: isWallScrolled)
+    }
+
+    /// What's downloading: each one's artwork fills with colour from the left as it comes in.
+    @ViewBuilder private var wallActive: some View {
+        if showsAnime, !inProgress.isEmpty {
+            wallSectionHeader(String(localized: "downloads.downloading"), detail: overallProgress(inProgress),
+                              actions: downloadingActions(active: inProgress.filter { $0.state != .paused },
+                                                          paused: inProgress.filter { $0.state == .paused }))
+            VStack(spacing: 2) {
+                ForEach(inProgress) { item in
+                    let isPaused = item.state == .paused
+                    DownloadBand(title: item.mediaTitle,
+                                 subtitle: item.episodeTitle ?? String(localized: "common.episode \(item.episodeNumber)"),
+                                 imageURL: item.imageUrl, progress: item.progress, isWaiting: item.state == .pending,
+                                 button: (isPaused ? "play.fill" : "pause.fill",
+                                          isPaused ? String(localized: "downloads.resume") : String(localized: "downloads.pause"),
+                                          { if isPaused { dm.resumeDownload(item) } else { dm.pause(item) } }))
+                        .contextMenu { progressMenu(item) }
+                }
+            }
+            .padding(.bottom, 2)
+        }
+        if showsManga, !mangaInProgress.isEmpty {
+            wallSectionHeader(String(localized: "downloads.downloading_manga"), detail: nil, actions: [
+                .init(title: String(localized: "downloads.cancel_all"), systemImage: "xmark", isDestructive: true) {
+                    mdm.removeAll(mangaInProgress)
+                }
+            ])
+            VStack(spacing: 2) {
+                ForEach(mangaInProgress) { item in
+                    DownloadBand(title: item.mangaTitle, subtitle: item.chapterName, imageURL: item.coverImage,
+                                 progress: item.progress, isWaiting: item.state == .pending,
+                                 button: ("xmark", String(localized: "downloads.cancel_download"), { mdm.remove(item) }))
+                }
+            }
+            .padding(.bottom, 2)
+        }
+    }
+
+    @ViewBuilder private var wallFailed: some View {
+        if showsAnime, !failed.isEmpty {
+            wallSectionHeader(String(localized: "downloads.failed"), detail: "\(failed.count)", actions: [
+                .init(title: String(localized: "downloads.retry_all"), systemImage: "arrow.clockwise") { dm.retryAll(failed) },
+                .init(title: String(localized: "downloads.clear_all"), systemImage: "trash", isDestructive: true) { dm.removeAll(failed) }
+            ])
+            VStack(spacing: 2) {
+                ForEach(failed) { item in
+                    DownloadBand(title: item.mediaTitle,
+                                 subtitle: item.episodeTitle ?? String(localized: "common.episode \(item.episodeNumber)"),
+                                 imageURL: item.imageUrl, progress: 0,
+                                 error: item.error ?? String(localized: "downloads.download_failed"),
+                                 button: ("arrow.clockwise", String(localized: "common.retry"), { dm.retry(item) }))
+                        .contextMenu { failedMenu(error: item.error) { dm.remove(item) } }
+                }
+            }
+        }
+        if showsManga, !mangaFailed.isEmpty {
+            wallSectionHeader(String(localized: "downloads.failed_manga"), detail: "\(mangaFailed.count)", actions: [
+                .init(title: String(localized: "downloads.retry_all"), systemImage: "arrow.clockwise") { mdm.retryAll(mangaFailed) },
+                .init(title: String(localized: "downloads.clear_all"), systemImage: "trash", isDestructive: true) { mdm.removeAll(mangaFailed) }
+            ])
+            VStack(spacing: 2) {
+                ForEach(mangaFailed) { item in
+                    DownloadBand(title: item.mangaTitle, subtitle: item.chapterName, imageURL: item.coverImage, progress: 0,
+                                 error: item.error ?? String(localized: "downloads.download_failed"),
+                                 button: ("arrow.clockwise", String(localized: "common.retry"), { mdm.retry(item) }))
+                        .contextMenu { failedMenu(error: item.error) { mdm.remove(item) } }
+                }
+            }
+        }
+    }
+
+    /// The whole error, which the band has no room for, and Delete.
+    @ViewBuilder
+    private func failedMenu(error: String?, delete: @escaping () -> Void) -> some View {
+        if let error {
+            Text(error)
+            Button { Clipboard.copy(error) } label: { Label("shared.copy_error", icon: "doc.on.doc") }
+        }
+        Button(role: .destructive, action: delete) { Label("common.delete", icon: "trash") }
+    }
+
+    private func wallSectionHeader(_ title: String, detail: String?, actions: [SectionAction]) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(title).font(.system(size: 22, weight: .heavy)).tracking(-0.4)
+            if let detail {
+                Text(detail).font(.system(size: 15, weight: .semibold)).monospacedDigit().opacity(0.7)
+            }
+            Spacer()
+            Menu {
+                ForEach(actions) { action in
+                    Button(role: action.isDestructive ? .destructive : nil, action: action.run) {
+                        Label(action.title, icon: action.systemImage ?? "circle")
+                    }
+                }
+            } label: {
+                IconView("ellipsis")
+                    .font(.system(size: 18, weight: .bold))
+                    .frame(width: 44, height: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("player.more_settings")
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, FullScreenMetrics.margin)
+        .padding(.top, 10)
+        .padding(.bottom, 4)
+    }
+
+    private var wallSearchButton: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                isSearchingWall.toggle()
+                if !isSearchingWall { searchText = "" }
+            }
+        } label: {
+            IconView(isSearchingWall ? "xmark" : "magnifyingglass").font(.system(size: 17, weight: .semibold))
+        }
+        .accessibilityLabel(isSearchingWall ? LocalizedStringKey("common.cancel") : LocalizedStringKey("common.search"))
+    }
+    #endif
+
+    @ViewBuilder private var nothingToShow: some View {
+        if searchText.isEmpty {
+            ContentUnavailableView(
+                kindFilter == .manga ? "downloads.no_manga_downloads" : "downloads.no_anime_downloads",
+                systemImage: kindFilter == .manga ? "book.closed" : "play.rectangle",
+                description: Text("downloads.nothing_of_this_kind_has")
+            )
+        } else {
+            ContentUnavailableView.search(text: searchText)
         }
     }
 
@@ -426,21 +800,7 @@ struct DownloadsView: View {
                                 .tint(.indigo)
                             }
                         }
-                        .contextMenu {
-                            if item.state != .downloading {
-                                Button { dm.prioritize(item) } label: {
-                                    Label("downloads.download_next", icon: "arrow.up.to.line")
-                                }
-                            }
-                            if item.state == .paused {
-                                Button { dm.resumeDownload(item) } label: { Label("downloads.resume", icon: "play.fill") }
-                            } else {
-                                Button { dm.pause(item) } label: { Label("downloads.pause", icon: "pause.fill") }
-                            }
-                            Button(role: .destructive) { dm.remove(item) } label: {
-                                Label("downloads.cancel_download", icon: "xmark")
-                            }
-                        }
+                        .contextMenu { progressMenu(item) }
                 }
             } header: {
                 sectionHeader(String(localized: "downloads.downloading"), detail: overallProgress(inProgress),
@@ -452,44 +812,11 @@ struct DownloadsView: View {
         ForEach(moduleGroups) { moduleGroup in
             Section {
                 ForEach(moduleGroup.mediaGroups) { mediaGroup in
-                    let snap = DownloadedMediaSnapshotStore.shared
-                        .snapshot(mediaTitle: mediaGroup.mediaTitle, moduleId: moduleGroup.id)
-                        ?? DownloadedMediaSnapshotStore.shared.backfill(
-                            mediaTitle: mediaGroup.mediaTitle,
-                            moduleId: moduleGroup.id,
-                            items: mediaGroup.items
-                        )
-                    // The saved poster first: the remote one doesn't load offline, which is
-                    // exactly when this tab gets used.
-                    let posterURLString: String = snap.posterFile
-                        .map { DownloadedMediaSnapshotStore.shared.localFileURL(in: snap, relative: $0).absoluteString }
-                        ?? mediaGroup.imageUrl
-                    let detailHref = mediaGroup.items.first?.detailHref ?? ""
-                    let deleteGroup = {
-                        pendingGroupDelete = PendingGroupDelete(
-                            title: mediaGroup.mediaTitle,
-                            count: mediaGroup.items.count,
-                            unit: "episode",
-                            delete: { dm.removeAll(mediaGroup.items) }
-                        )
-                    }
+                    let snap = snapshot(of: mediaGroup, moduleId: moduleGroup.id)
+                    let posterURLString = posterURL(of: mediaGroup, snapshot: snap)
+                    let deleteGroup = { askToDelete(mediaGroup) }
                     NavigationLink {
-                        DetailView(
-                            item: SearchItem(title: snap.mediaTitle, image: posterURLString, href: detailHref),
-                            offlineSnapshot: snap,
-                            moduleId: moduleGroup.id,
-                            aniListID: snap.aniListID
-                        )
-                        .task {
-                            // One-shot auto-upgrade for snapshots written by the
-                            // pre-v2 enrichment pipeline. Fire-and-forget — the
-                            // view renders whatever's on disk now and re-renders
-                            // when the upgrade persists.
-                            if snap.schemaVersion < DownloadedMediaSnapshot.currentSchemaVersion {
-                                await DownloadedMediaSnapshotStore.shared
-                                    .reenrichIfStale(mediaKey: snap.mediaKey)
-                            }
-                        }
+                        page(of: mediaGroup, snapshot: snap, moduleId: moduleGroup.id)
                     } label: {
                         MediaGroupRow(
                             mediaTitle: mediaGroup.mediaTitle,
@@ -506,16 +833,7 @@ struct DownloadsView: View {
                         }
                         .tint(.red)
                     }
-                    .contextMenu {
-                        FullTitleMenuItems(mediaGroup.mediaTitle)
-                        if let file = mediaGroup.items.lazy.compactMap({ dm.fileURL(for: $0) }).first {
-                            DownloadFolderMenuItem(file: file)
-                        }
-                        Button(role: .destructive, action: deleteGroup) {
-                            Label("downloads.delete_episodes \(mediaGroup.items.count)",
-                                  icon: "trash")
-                        }
-                    }
+                    .contextMenu { groupMenu(mediaGroup) }
                 }
             } header: {
                 ModuleSectionHeader(
@@ -583,19 +901,9 @@ struct DownloadsView: View {
         ForEach(mangaModuleGroups) { moduleGroup in
             Section {
                 ForEach(moduleGroup.mangaGroups) { g in
-                    let deleteGroup = {
-                        pendingGroupDelete = PendingGroupDelete(
-                            title: g.mangaTitle,
-                            count: g.items.count,
-                            unit: "chapter",
-                            delete: { mdm.removeAll(g.items) }
-                        )
-                    }
+                    let deleteGroup = { askToDelete(g) }
                     NavigationLink {
-                        MangaDetailView(
-                            item: SearchItem(title: g.mangaTitle, image: g.coverImage, href: g.id),
-                            offlineChapters: mdm.downloadedChapters(forMangaHref: g.id),
-                            moduleId: g.moduleId.isEmpty ? nil : g.moduleId)
+                        page(of: g)
                     } label: {
                         MediaGroupRow(
                             mediaTitle: g.mangaTitle, imageUrl: g.coverImage,
@@ -609,13 +917,7 @@ struct DownloadsView: View {
                         }
                         .tint(.red)
                     }
-                    .contextMenu {
-                        FullTitleMenuItems(g.mangaTitle)
-                        Button(role: .destructive, action: deleteGroup) {
-                            Label("downloads.delete_chapters \(g.items.count)",
-                                  icon: "trash")
-                        }
-                    }
+                    .contextMenu { groupMenu(g) }
                 }
             } header: {
                 ModuleSectionHeader(name: moduleGroup.moduleName, iconUrl: moduleGroup.iconUrl,
@@ -692,8 +994,9 @@ private struct StorageSummaryRow: View {
     let usage: StorageUsage?
     let episodeCount: Int
     let chapterCount: Int
+    var animeColor = Color.accentColor
 
-    private func format(_ bytes: Int) -> String {
+    static func format(_ bytes: Int) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
 
@@ -709,12 +1012,12 @@ private struct StorageSummaryRow: View {
             HStack(alignment: .firstTextBaseline) {
                 IconView("internaldrive")
                     .foregroundStyle(.secondary)
-                Text(usage.map { format($0.totalBytes) } ?? String(localized: "downloads.measuring"))
+                Text(usage.map { Self.format($0.totalBytes) } ?? String(localized: "downloads.measuring"))
                     .font(.headline)
                     .monospacedDigit()
                 Spacer()
                 if let free = usage?.freeBytes {
-                    Text("downloads.free \(format(free))")
+                    Text("downloads.free \(Self.format(free))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
@@ -724,7 +1027,7 @@ private struct StorageSummaryRow: View {
                 let capacity = Double(usage.totalBytes + free)
                 GeometryReader { geo in
                     HStack(spacing: 0) {
-                        Rectangle().fill(Color.accentColor)
+                        Rectangle().fill(animeColor)
                             .frame(width: geo.size.width * Double(usage.animeBytes) / capacity)
                         Rectangle().fill(Color.orange)
                             .frame(width: geo.size.width * Double(usage.mangaBytes) / capacity)
@@ -740,8 +1043,8 @@ private struct StorageSummaryRow: View {
                 Text(countsLine)
                 Spacer()
                 if let usage, usage.animeBytes > 0, usage.mangaBytes > 0 {
-                    legend(color: .accentColor, label: String(localized: "downloads.anime \(format(usage.animeBytes))"))
-                    legend(color: .orange, label: String(localized: "downloads.manga \(format(usage.mangaBytes))"))
+                    legend(color: animeColor, label: String(localized: "downloads.anime \(Self.format(usage.animeBytes))"))
+                    legend(color: .orange, label: String(localized: "downloads.manga \(Self.format(usage.mangaBytes))"))
                 }
             }
             .font(.caption)
@@ -813,17 +1116,17 @@ private struct MediaGroupRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             CachedAsyncImage(urlString: imageUrl)
                 .aspectRatio(2 / 3, contentMode: .fill)
-                .frame(width: 48, height: 72)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+                .frame(width: 68, height: 102)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 CardTitle(mediaTitle)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.headline)
                     .foregroundStyle(.primary)
 
                 Text(([ unit == "chapter" ? String(localized: "downloads.chapters_count \(count)")
@@ -836,7 +1139,7 @@ private struct MediaGroupRow: View {
                 HStack(spacing: 6) {
                     ProgressView(value: fraction)
                         .tint(completedCount == count ? .green : .accentColor)
-                        .frame(maxWidth: 90)
+                        .frame(maxWidth: 130)
                     if completedCount == count {
                         Label(unit == "chapter" ? String(localized: "downloads.all_read") : String(localized: "downloads.all_watched"),
                               icon: "checkmark.circle.fill")
@@ -867,8 +1170,8 @@ private struct DownloadProgressRow: View {
         HStack(spacing: 12) {
             CachedAsyncImage(urlString: item.imageUrl)
                 .aspectRatio(2 / 3, contentMode: .fit)
-                .frame(width: 44)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .frame(width: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.mediaTitle)
@@ -935,10 +1238,10 @@ private struct DownloadProgressRow: View {
             Spacer()
 
             switch item.state {
-            case .downloading:
-                ProgressView().controlSize(.small)
-            case .pending:
-                IconView("hourglass").foregroundStyle(.secondary)
+            case .downloading, .pending:
+                stateButton("pause.fill", label: "downloads.pause") { DownloadManager.shared.pause(item) }
+            case .paused:
+                stateButton("play.fill", label: "downloads.resume") { DownloadManager.shared.resumeDownload(item) }
             case .failed:
                 IconView("exclamationmark.triangle.fill").foregroundStyle(.red)
             default:
@@ -946,7 +1249,138 @@ private struct DownloadProgressRow: View {
             }
         }
     }
+
+    private func stateButton(_ icon: String, label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            IconView(icon)
+                .font(.subheadline.weight(.bold))
+                .frame(width: 36, height: 36)
+                .background(Color.primary.opacity(0.08), in: Circle())
+                .contentShape(Circle())
+        }
+        .pressable()
+        .accessibilityLabel(label)
+    }
 }
+
+// MARK: - Progress band (the wall's downloading / failed row)
+
+#if os(iOS)
+/// One download across the screen: its artwork in grey, filled with colour from the left as far as
+/// it has got.
+private struct DownloadBand: View {
+    let title: String
+    let subtitle: String
+    let imageURL: String
+    let progress: Double
+    var isWaiting = false
+    var error: String?
+    let button: (icon: String, label: String, run: () -> Void)
+
+    var body: some View {
+        Color(white: 0.1)
+            .overlay { CachedAsyncImage(urlString: imageURL).saturation(0).opacity(0.35) }
+            .overlay {
+                CachedAsyncImage(urlString: imageURL)
+                    .mask(alignment: .leading) {
+                        GeometryReader { geo in
+                            Rectangle().frame(width: geo.size.width * min(max(progress, 0), 1))
+                        }
+                    }
+                    .animation(.linear(duration: 0.4), value: progress)
+            }
+            .overlay { Color.black.opacity(0.5) }
+            .overlay {
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title).font(.system(size: 17, weight: .bold)).lineLimit(1)
+                        Text(subtitle).font(.system(size: 14, weight: .semibold)).opacity(0.85).lineLimit(1)
+                        if let error {
+                            Text(error)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(Color(red: 1, green: 0.55, blue: 0.5))
+                                .lineLimit(2)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if error == nil {
+                        Group {
+                            if isWaiting {
+                                Text("downloads.waiting").font(.system(size: 14, weight: .semibold)).opacity(0.85)
+                            } else {
+                                Text("\(Int(progress * 100))%").font(.system(size: 24, weight: .heavy)).monospacedDigit()
+                            }
+                        }
+                        .fixedSize()
+                    }
+                    Button(action: button.run) {
+                        IconView(button.icon)
+                            .font(.system(size: 16, weight: .bold))
+                            .frame(width: 44, height: 44)
+                            .background(.white.opacity(0.18), in: Circle())
+                    }
+                    .pressable()
+                    .accessibilityLabel(Text(verbatim: button.label))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, FullScreenMetrics.margin)
+            }
+            .frame(height: 108)
+            .clipped()
+            .contentShape(Rectangle())
+    }
+}
+
+/// The list's title and sort button, or over the wall a clear bar with white ones.
+private struct DownloadsBar<Search: View>: ViewModifier {
+    let isWall: Bool
+    let hasItems: Bool
+    @Binding var sortOrder: DownloadsView.SortOrder
+    @ViewBuilder let search: () -> Search
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isWall {
+            content
+                .navigationTitle("")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackgroundHidden()
+                .modifier(DarkBars(isActive: true))
+                .modifier(BareBarTitle(title: "common.downloads"))
+                .modifier(WallButtons(isShown: hasItems) {
+                    HStack(spacing: 18) {
+                        search()
+                        DownloadsSortMenu(sortOrder: $sortOrder)
+                            .font(.system(size: 17, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                })
+        } else {
+            content
+                .navigationTitle("common.downloads")
+                .navigationBarTitleDisplayMode(.large)
+                .modifier(SortToolbar(isShown: hasItems, sortOrder: $sortOrder))
+        }
+    }
+}
+
+/// The wall's buttons, left out while there's nothing to search or sort: from iOS 26 an empty item
+/// still draws its glass.
+private struct WallButtons<Buttons: View>: ViewModifier {
+    let isShown: Bool
+    @ViewBuilder let buttons: () -> Buttons
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isShown {
+            content.toolbar { ToolbarItem(placement: .topBarTrailing, content: buttons) }
+        } else {
+            content
+        }
+    }
+}
+#endif
 
 // MARK: - Manga Progress Row (downloading / pending / failed)
 
@@ -958,8 +1392,8 @@ private struct MangaDownloadProgressRow: View {
         HStack(spacing: 12) {
             CachedAsyncImage(urlString: item.coverImage)
                 .aspectRatio(2 / 3, contentMode: .fit)
-                .frame(width: 44)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .frame(width: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.mangaTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
@@ -1035,7 +1469,13 @@ private struct SortToolbar: ViewModifier {
         }
     }
 
-    private var menu: some View {
+    private var menu: some View { DownloadsSortMenu(sortOrder: $sortOrder) }
+}
+
+private struct DownloadsSortMenu: View {
+    @Binding var sortOrder: DownloadsView.SortOrder
+
+    var body: some View {
         Menu {
             Picker("common.sort_by", selection: $sortOrder) {
                 ForEach(DownloadsView.SortOrder.allCases) { Text($0.title).tag($0) }

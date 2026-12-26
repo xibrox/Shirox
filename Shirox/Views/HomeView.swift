@@ -34,11 +34,30 @@ struct HomeView: View {
     @StateObject private var simkl = SimklHomeViewModel()
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage(DetailLayoutSetting.cinematicHomeKey) private var cinematicHome = true
+    @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
 
     /// The full-window artwork layout, on an iPad or a Mac — while there's a hero to show.
     private var usesCinematicLayout: Bool {
         !heroItems.isEmpty
             && DetailLayoutSetting.usesCinematic(enabled: cinematicHome, horizontalSizeClass: horizontalSizeClass)
+    }
+
+    /// One title to a screen, as an iPhone has it.
+    private var isPhoneLayout: Bool {
+        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+    }
+
+    @ViewBuilder private var fullScreenHome: some View {
+        #if os(iOS)
+        ZStack {
+            FullScreenHome(sections: fullScreenSections, watchingTarget: $cwNavTarget,
+                           readerContext: $readerContext, readingDetail: $readingDetail,
+                           onRefresh: { await performRefresh() })
+                .id(homePage)
+                .transition(.pageTurn(step: pageStep))
+        }
+        .animation(.spring(response: 0.45, dampingFraction: 0.9), value: homePage)
+        #endif
     }
 
     private func performRefresh() async {
@@ -74,13 +93,17 @@ struct HomeView: View {
         discovery.usesSimkl ? (simkl.layout?.hero ?? []) : vm.trending
     }
 
-    private var isLoadingEmpty: Bool {
-        discovery.usesSimkl ? simkl.isLoading && simkl.layout == nil : vm.isLoading && vm.trending.isEmpty
+    private var isEmpty: Bool {
+        discovery.usesSimkl ? simkl.layout == nil : vm.isEmpty
     }
+
+    /// Nothing to show and no reason why: always loading, never a blank page.
+    private var isLoadingEmpty: Bool { isEmpty && emptyError == nil }
 
     /// An error worth the whole screen: there's nothing at all to show.
     private var emptyError: String? {
-        discovery.usesSimkl ? (simkl.layout == nil ? simkl.error : nil) : (vm.trending.isEmpty ? vm.error : nil)
+        guard isEmpty else { return nil }
+        return discovery.usesSimkl ? simkl.error : vm.error
     }
 
     /// Where the Home on screen sits in the order a switch slides through: the trackers as the
@@ -108,9 +131,12 @@ struct HomeView: View {
 
     private func loadCurrent() async {
         if discovery.usesSimkl {
-            await simkl.load(kind: discovery.simklKind)
+            await HomeViewModel.keepTrying {
+                await simkl.load(kind: discovery.simklKind)
+                return simkl.layout != nil
+            }
         } else {
-            await vm.load()
+            await vm.loadUntilShown()
         }
     }
 
@@ -121,6 +147,51 @@ struct HomeView: View {
             await vm.reload()
         }
     }
+
+    /// One of the source's lists.
+    private struct MediaList: Identifiable {
+        let id: String
+        let title: String
+        let items: [Media]
+        let seeAll: AnyView
+    }
+
+    /// What the source has, in its order, without the lists it left empty.
+    private var lists: [MediaList] {
+        if discovery.usesSimkl {
+            return (simkl.layout?.rows ?? []).map { row in
+                MediaList(id: "simkl-\(row.id)", title: row.title, items: row.items, seeAll: AnyView(SimklListView(list: row.list)))
+            }
+        }
+        func list(_ category: BrowseCategory, _ title: String, _ items: [Media]) -> MediaList {
+            MediaList(id: "\(category)", title: title, items: items, seeAll: AnyView(BrowseView(category: category)))
+        }
+        return [
+            list(.trending, String(localized: "shared.trending_now"), vm.trending),
+            list(.seasonal, String(localized: "shared.this_season"), vm.seasonal),
+            list(.lastSeason, String(localized: "shared.last_season_complete"), vm.lastSeason),
+            list(.popular, String(localized: "shared.all_time_popular"), vm.popular),
+            list(.topRated, String(localized: "shared.top_rated"), vm.topRated)
+        ].filter { !$0.items.isEmpty }
+    }
+
+    #if os(iOS)
+    /// The full-screen Home's tabs.
+    private var fullScreenSections: [FullScreenHome.Section] {
+        var sections: [FullScreenHome.Section] = []
+        if !continueWatching.items.isEmpty {
+            sections.append(.init(id: "watching", title: String(localized: "shared.watching"),
+                                  pages: continueWatching.items.map { .watching($0) }))
+        }
+        if !mangaProgress.items.isEmpty {
+            sections.append(.init(id: "reading", title: String(localized: "shared.reading"),
+                                  pages: mangaProgress.items.map { .reading($0) }))
+        }
+        return sections + lists.map { list in
+            .init(id: list.id, title: list.title, pages: list.items.map { .media($0) }, seeAll: list.seeAll)
+        }
+    }
+    #endif
 
     /// Continue Watching and Reading, then the source's rows.
     private var rows: some View {
@@ -137,28 +208,8 @@ struct HomeView: View {
             // Like the hero: the leaving and arriving rows overlap while they turn.
             ZStack(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 24) {
-                    if discovery.usesSimkl {
-                        ForEach(simkl.layout?.rows ?? []) { row in
-                            AnimeSection(title: row.title, items: row.items) {
-                                SimklListView(list: row.list)
-                            }
-                        }
-                    } else {
-                        if !vm.trending.isEmpty {
-                            AnimeSection(title: String(localized: "shared.trending_now"), items: vm.trending) { BrowseView(category: .trending) }
-                        }
-                        if !vm.seasonal.isEmpty {
-                            AnimeSection(title: String(localized: "shared.this_season"), items: vm.seasonal) { BrowseView(category: .seasonal) }
-                        }
-                        if !vm.lastSeason.isEmpty {
-                            AnimeSection(title: String(localized: "shared.last_season_complete"), items: vm.lastSeason) { BrowseView(category: .lastSeason) }
-                        }
-                        if !vm.popular.isEmpty {
-                            AnimeSection(title: String(localized: "shared.all_time_popular"), items: vm.popular) { BrowseView(category: .popular) }
-                        }
-                        if !vm.topRated.isEmpty {
-                            AnimeSection(title: String(localized: "shared.top_rated"), items: vm.topRated) { BrowseView(category: .topRated) }
-                        }
+                    ForEach(lists) { list in
+                        AnimeSection(title: list.title, items: list.items) { list.seeAll }
                     }
                 }
                 .id(homePage)
@@ -171,19 +222,34 @@ struct HomeView: View {
         NavigationStack {
             Group {
                 if isLoadingEmpty {
-                    ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    HomeSkeleton(leadingInset: leadingInset)
+                        .transition(.opacity)
                 } else if let error = emptyError {
-                    ContentUnavailableView(
-                        "common.couldnt_load",
-                        systemImage: "wifi.slash",
-                        description: Text(error)
-                    )
-                    .toolbar {
-                        ToolbarItem(placement: .primaryAction) {
+                    ContentUnavailableView {
+                        Label("common.couldnt_load", icon: "wifi.slash")
+                            .font(isPhoneLayout ? nil : .title2.weight(.semibold))
+                    } description: {
+                        Text(error)
+                    } actions: {
+                        if isPhoneLayout {
                             Button("common.retry") { Task { await reloadCurrent() } }
+                        } else {
+                            Button { Task { await reloadCurrent() } } label: {
+                                Text("common.retry")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(platformBackground)
+                                    .padding(.horizontal, 24)
+                                    .frame(height: 44)
+                                    .background(Color.primary, in: Capsule())
+                            }
+                            .pressable()
                         }
                     }
+                    .fullScreenState()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.opacity)
+                } else if isPhoneLayout {
+                    fullScreenHome
                 } else if usesCinematicLayout {
                     // In a ZStack so a switch's leaving and arriving pages overlap.
                     ZStack {
@@ -236,15 +302,7 @@ struct HomeView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.25), value: isLoadingEmpty)
-            #if os(iOS)
-            .overlay(alignment: .bottomTrailing) {
-                CalendarButton { showUpcoming = true }
-                    .zoomSource(HomeToolbar.calendarID, in: calendarZoom, cornerRadius: 26)
-                    // Centred over the tab bar's search button, which sits 21pt in and is 62 across.
-                    .padding(.trailing, 26)
-                    .padding(.bottom, 12)
-            }
-            #endif
+            .animation(.easeInOut(duration: 0.25), value: emptyError)
             // `ProviderStatusBanner` existed but was never placed in any view — a provider
             // switch that quietly falls back (AniList failing in a way ProviderManager treats
             // as transient, like a rate limit) served the other provider's rows successfully,
@@ -257,11 +315,14 @@ struct HomeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackgroundHidden()
             #endif
-            .modifier(HomeToolbar(discovery: discovery, kind: $discovery.simklKind) { showUpcoming = true })
+            #if os(iOS)
+            .modifier(DarkBars(isActive: isPhoneLayout && !isEmpty))
+            #endif
+            .modifier(HomeToolbar(discovery: discovery, kind: $discovery.simklKind, zoom: calendarZoom) { showUpcoming = true })
             // A page, growing out of the calendar button on its way in.
             .navigationDestinationCompat(isPresented: $showUpcoming) {
                 UpcomingCalendarView()
-                    .zoomingOut(of: HomeToolbar.calendarID, in: calendarZoom)
+                    .zoomingOut(of: HomeToolbar.calendarID, in: calendarZoom, fromToolbar: true)
             }
             // Asked for from the tab bar's menu.
             .onChangeOf(tabRequests.showsCalendar) { requested in
@@ -315,15 +376,60 @@ struct HomeView: View {
     }
 }
 
+// MARK: - Loading
+
+/// Home's shape while the first rows are on their way: the hero, then a row of cards.
+private struct HomeSkeleton: View {
+    var leadingInset: CGFloat = 0
+
+    private func block(_ radius: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: radius).fill(Color.secondary.opacity(0.2))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            VStack(alignment: .leading, spacing: 24) {
+                ZStack(alignment: .bottom) {
+                    Rectangle()
+                        .fill(LinearGradient(colors: [Color.secondary.opacity(0.22), Color.secondary.opacity(0)],
+                                             startPoint: .center, endPoint: .bottom))
+                    VStack(spacing: 14) {
+                        block(8).frame(width: 220, height: 34)
+                        block(6).frame(width: 150, height: 18)
+                        block(12).frame(width: 130, height: 42)
+                    }
+                    .padding(.bottom, 24)
+                }
+                .frame(height: geo.size.height * 0.8)
+
+                VStack(alignment: .leading, spacing: 14) {
+                    block(6).frame(width: 170, height: 24)
+                    HStack(spacing: 12) {
+                        ForEach(0..<8, id: \.self) { _ in block(12).frame(width: 155, height: 232) }
+                    }
+                }
+                .padding(.leading, 16 + leadingInset)
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .clipped()
+            .shimmer()
+        }
+        .ignoresSafeArea()
+        .accessibilityElement()
+        .accessibilityLabel("common.loading")
+    }
+}
+
 // MARK: - Toolbar
 
-/// Home's navigation bar: Simkl's kind menu while Home is Simkl's, and the provider menu. The
-/// calendar floats in the bottom corner on iOS; elsewhere it stays up here.
+/// Home's navigation bar: Simkl's kind menu while Home is Simkl's, the provider menu, and the
+/// calendar.
 private struct HomeToolbar: ViewModifier {
     static let calendarID = "upcomingCalendar"
 
     @ObservedObject var discovery: DiscoverySource
     @Binding var kind: MediaKind
+    let zoom: Namespace.ID
     let openCalendar: () -> Void
 
     @AppStorage(ProviderMenuStyle.key) private var providerMenuStyle = ProviderMenuStyle.iconAndName
@@ -360,13 +466,12 @@ private struct HomeToolbar: ViewModifier {
         #else
         if #available(iOS 16, *) {
             currentToolbar(content)
+                .toolbarZoomSource(Self.calendarID, in: zoom, placement: Self.leadingPlacement) { calendarButton }
         } else {
             // A bare `if` in a toolbar builder needs iOS 16; before it, the condition lives
             // inside the item.
             content.toolbar {
-                #if !os(iOS)
                 calendarItem
-                #endif
                 ToolbarItem(placement: Self.leadingPlacement) {
                     if discovery.usesSimkl { kindMenu }
                 }
@@ -396,9 +501,12 @@ private struct HomeToolbar: ViewModifier {
     }
 
     private var calendarItem: some ToolbarContent {
-        ToolbarItem(placement: Self.leadingPlacement) {
-            Button(action: openCalendar) { IconView("calendar") }
-        }
+        ToolbarItem(placement: Self.leadingPlacement) { calendarButton }
+    }
+
+    private var calendarButton: some View {
+        Button(action: openCalendar) { IconView("calendar").toolbarItemBackdrop() }
+            .accessibilityLabel("shared.upcoming")
     }
 
     private var kindMenu: some View {
@@ -410,26 +518,6 @@ private struct HomeToolbar: ViewModifier {
     }
 }
 
-#if os(iOS)
-/// The Upcoming calendar, floating in Home's bottom corner above the tab bar.
-private struct CalendarButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            IconView("calendar")
-                .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(.primary)
-                .frame(width: 52, height: 52)
-                .glassChrome(Circle(), enabled: true, off: .ultraThinMaterial)
-                .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("shared.upcoming")
-    }
-}
-#endif
-
 /// Home turning to another provider's page, or another Simkl kind's: the arriving page slides in
 /// from the side it sits on in the menus' order while the leaving one sinks back where it is, both
 /// through a blur. The leaving page's transition is fixed before the new rows exist, so it can't
@@ -439,12 +527,14 @@ private struct PageTurnEffect: ViewModifier {
     var scale: CGFloat = 1
     var hidden = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func body(content: Content) -> some View {
         content
-            .offset(x: offset)
-            .scaleEffect(scale)
+            .offset(x: reduceMotion ? 0 : offset)
+            .scaleEffect(reduceMotion ? 1 : scale)
             .opacity(hidden ? 0 : 1)
-            .blur(radius: hidden ? 10 : 0)
+            .blur(radius: hidden && !reduceMotion ? 10 : 0)
     }
 }
 
@@ -470,6 +560,8 @@ private struct FeaturedCarousel: View {
     @State private var selectedTab = HeroPages.middle
     @State private var hasTriggeredThreshold = false
     @State private var placement = HeroPlacement()
+    /// The Watch button its show's page grows out of.
+    @Namespace private var watchZoom
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var realItems: [Media] { items.prefix(8).map { $0 } }
@@ -565,6 +657,7 @@ private struct FeaturedCarousel: View {
 
                                 NavigationLink {
                                     MediaDestination(media: currentMedia)
+                                        .zoomingOut(of: "watch", in: watchZoom)
                                 } label: {
                                     HStack(spacing: 6) {
                                         IconView("play.fill").font(.footnote.weight(.semibold))
@@ -574,7 +667,8 @@ private struct FeaturedCarousel: View {
                                     .frame(width: 130, height: 42)
                                     .background(Color.primary, in: RoundedRectangle(cornerRadius: 12))
                                 }
-                                .buttonStyle(.plain)
+                                .pressable()
+                                .zoomSource("watch", in: watchZoom, cornerRadius: 12)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.horizontal, 20)
@@ -855,7 +949,7 @@ private struct MacFeaturedCarousel: View {
                     .frame(height: 36)
                     .background(Color.white, in: Capsule())
             }
-            .buttonStyle(.plain)
+            .pressable()
             .padding(.top, 4)
         }
         .environment(\.colorScheme, .dark)
@@ -878,7 +972,7 @@ private struct MacFeaturedCarousel: View {
                 .frame(width: 40, height: 40)
                 .glassChrome(Circle(), enabled: true, appearance: .dark, off: .ultraThinMaterial)
         }
-        .buttonStyle(.plain)
+        .pressable()
         .help(help)
     }
 
@@ -1023,7 +1117,7 @@ private struct CinematicHome<Rows: View>: View {
                             .background(Color.white, in: Capsule())
                             .contentShape(Capsule())
                         }
-                        .buttonStyle(HomePressStyle())
+                        .buttonStyle(PressStyle())
                         BookmarkButton(media: media, style: .round)
                     }
 
@@ -1080,7 +1174,7 @@ private struct CinematicHome<Rows: View>: View {
                 .background(.ultraThinMaterial, in: Circle())
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.15), lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .pressable()
         .help(help)
         .accessibilityLabel(help)
     }
@@ -1333,29 +1427,17 @@ private struct AnimeSection<SeeAll: View>: View {
                             .strokeBorder(Color.primary.opacity(0.15), lineWidth: 1)
                     )
                 }
-                .buttonStyle(.plain)
+                .pressable()
             }
 
             HomeShelf(items: items) { media in
-                NavigationLink {
+                CardLink {
                     MediaDestination(media: media)
-                } label: {
+                } card: {
                     AniListCardView(media: media)
                 }
-                .buttonStyle(HomePressStyle())
                 .frame(width: cardWidth)
             }
         }
-    }
-}
-
-// MARK: - Press Style
-
-private struct HomePressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
-            .opacity(configuration.isPressed ? 0.88 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

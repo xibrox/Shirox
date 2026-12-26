@@ -14,6 +14,7 @@ struct GeneralSettingsView: View {
     @AppStorage(CardTitleSetting.hiddenKey) private var hideCardTitles = false
     @AppStorage(DetailLayoutSetting.cinematicKey) private var cinematicDetailLayout = true
     @AppStorage(DetailLayoutSetting.cinematicHomeKey) private var cinematicHomeLayout = true
+    @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
     @AppStorage(ProviderMenuStyle.key) private var providerMenuStyle = ProviderMenuStyle.iconAndName
     #if os(iOS) && !targetEnvironment(macCatalyst)
     @State private var appIcon = UIApplication.shared.alternateIconName
@@ -108,6 +109,17 @@ struct GeneralSettingsView: View {
                 }
             } header: {
                 Text(Self.hasTabBar ? String(localized: "settings.tab_bar") : String(localized: "settings.tabs"))
+            }
+
+            if Self.isPhone {
+                Section {
+                    Toggle("settings.full_screen_design", isOn: $fullScreenLayout)
+                        .switchTint()
+                } header: {
+                    Text("settings.layout")
+                } footer: {
+                    Text("settings.full_screen_design_note")
+                }
             }
 
             if DetailLayoutSetting.isOffered {

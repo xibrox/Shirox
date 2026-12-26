@@ -258,6 +258,15 @@ private struct TitleWidthKey: PreferenceKey {
     }
 }
 
+/// A full-screen page's own ground colour, which its bar fades in with the title. nil on the
+/// pages that sit on the system background.
+struct PageShadeKey: PreferenceKey {
+    static let defaultValue: Color? = nil
+    static func reduce(value: inout Color?, nextValue: () -> Color?) {
+        value = value ?? nextValue()
+    }
+}
+
 private struct HeroTitleBottomKey: PreferenceKey {
     nonisolated(unsafe) static var defaultValue: CGFloat = .greatestFiniteMagnitude
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
@@ -318,6 +327,7 @@ private struct ScrollAwareNavTitle: ViewModifier {
     @State private var barGap = NavBarGap(leading: 60, trailing: nil)
 
     @State private var heroTitleBottom: CGFloat = .greatestFiniteMagnitude
+    @State private var pageShade: Color?
 
     private var topInset: CGFloat {
         let windows = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows
@@ -334,6 +344,7 @@ private struct ScrollAwareNavTitle: ViewModifier {
         content
             .navigationTitle("")
             .onPreferenceChange(HeroTitleBottomKey.self) { heroTitleBottom = $0 }
+            .onPreferenceChange(PageShadeKey.self) { pageShade = $0 }
             .overlay {
                 // A full-height container is what lets `ignoresSafeArea` pull the bar up
                 // under the status bar; a fixed-height overlay stays pinned below it.
@@ -365,7 +376,7 @@ private struct ScrollAwareNavTitle: ViewModifier {
             // Re-measured each time the title starts to fade in, which is when it matters.
             .background(NavBarGapProbe(isActive: progress > 0) { barGap = $0 })
             .padding(.top, topInset)
-            .background(fallbackBackdrop)
+            .background(backdrop)
             // Driven straight off scroll position, so it needs no animation of its own:
             // the fade already tracks the finger.
             .opacity(progress)
@@ -374,6 +385,7 @@ private struct ScrollAwareNavTitle: ViewModifier {
     private var titleText: some View {
         Text(title)
             .font(.headline)
+            .foregroundStyle(pageShade == nil ? Color.primary : .white)
             .lineLimit(1)
             .truncationMode(.tail)
     }
@@ -396,10 +408,25 @@ private struct ScrollAwareNavTitle: ViewModifier {
                 // top of it the moment the title appeared. A halo in the window background
                 // colour — light behind dark text, dark behind light — keeps the title
                 // legible against whatever is still showing through the fade.
-                .shadow(color: .adaptiveSystemBackground, radius: 2)
-                .shadow(color: .adaptiveSystemBackground, radius: 7)
+                .shadow(color: pageShade ?? .adaptiveSystemBackground, radius: 2)
+                .shadow(color: pageShade ?? .adaptiveSystemBackground, radius: 7)
                 .frame(width: shown)
                 .position(x: x + shown / 2, y: geo.size.height / 2)
+        }
+    }
+
+    @ViewBuilder
+    private var backdrop: some View {
+        if let pageShade {
+            // Hides the text scrolling under the clock and the title, and ends softly.
+            VStack(spacing: 0) {
+                pageShade
+                LinearGradient(colors: [pageShade, pageShade.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 28)
+            }
+            .padding(.bottom, -28)
+        } else {
+            fallbackBackdrop
         }
     }
 

@@ -5,6 +5,8 @@ import SwiftUI
 /// local-only) so a lone pill isn't shown.
 struct LibrarySourceSwitcher: View {
     let selected: LibrarySource
+    /// The same choices as items for a menu, instead of the pills.
+    var isMenu = false
     let onSelect: (LibrarySource) -> Void
 
     @ObservedObject private var anilistAuth = AniListAuthManager.shared
@@ -38,6 +40,11 @@ struct LibrarySourceSwitcher: View {
         }
     }
 
+    private func select(_ source: LibrarySource) {
+        if let type = source.providerToSelect { ProviderManager.shared.selectProvider(type) }
+        onSelect(source)
+    }
+
     var body: some View {
         // Only render when there's a real choice.
         // Scrolls sideways so every pill keeps its name. It must never be the first scroll view on
@@ -45,15 +52,26 @@ struct LibrarySourceSwitcher: View {
         // opening a show tears the bar down (b49f014). On iOS `LibraryView` keeps this row inside
         // its List in every state for that reason.
         let sources = self.sources
-        if sources.count > 1 {
+        if isMenu {
+            if sources.count > 1 {
+                Section("shared.service") {
+                    ForEach(sources, id: \.self) { source in
+                        Button { select(source) } label: {
+                            if isSelected(source) {
+                                Label(title(for: source), icon: "checkmark")
+                            } else {
+                                Text(title(for: source))
+                            }
+                        }
+                    }
+                }
+            }
+        } else if sources.count > 1 {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(sources, id: \.self) { source in
                         pill(source, selected: isSelected(source)) {
-                            if let type = source.providerToSelect {
-                                ProviderManager.shared.selectProvider(type)
-                            }
-                            onSelect(source)
+                            select(source)
                         }
                     }
                 }

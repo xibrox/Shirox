@@ -101,15 +101,137 @@ private struct ProfileSettingsRow: View {
         .padding(.vertical, 4)
     }
 
+    private var subtitle: String { Self.subtitle(for: profiles) }
+
     /// "Add a Profile" only while the one profile is still as Shirox made it: named
     /// "Profile 1", with no picture of its own.
-    private var subtitle: String {
+    static func subtitle(for profiles: ProfileManager) -> String {
         if profiles.profiles.count > 1 { return String(localized: "settings.switch_or_manage_profiles") }
         guard let only = profiles.active else { return String(localized: "settings.add_a_profile") }
         return only.name == "Profile 1" && !only.hasPhoto ? String(localized: "settings.add_a_profile") : String(localized: "profile.manage_profiles")
     }
 }
 #endif
+
+#if os(iOS)
+/// The active profile at the top of the full-screen Settings.
+private struct SettingsProfileHeader: View {
+    @ObservedObject private var profiles = ProfileManager.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let active = profiles.active {
+                ProfileAvatarView(profile: active, size: 84)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(profiles.active?.name ?? String(localized: "common.profile"))
+                    .font(.system(size: 38, weight: .heavy))
+                    .tracking(-1.1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                HStack(spacing: 6) {
+                    Text(ProfileSettingsRow.subtitle(for: profiles))
+                    IconView("chevron.right").font(.system(size: 12, weight: .bold))
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.secondary)
+            }
+        }
+        .foregroundStyle(.primary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The profile's colour behind the header, up under the clock and gone by the tiles.
+private struct SettingsProfileGlow: View {
+    @ObservedObject private var profiles = ProfileManager.shared
+
+    var body: some View {
+        if let active = profiles.active {
+            LinearGradient(colors: [Color(profileHex: active.colorHex).opacity(0.5), Color(profileHex: active.colorHex).opacity(0)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 760)
+                .offset(y: -420)
+                .allowsHitTesting(false)
+        }
+    }
+}
+#endif
+
+/// The pages Settings opens.
+private enum SettingsPage: String, Identifiable {
+    case general, providers, player, subtitles, reader, modules
+    case library, downloads, storage
+    case backup, logs, network
+
+    var id: Self { self }
+
+    /// Apple TV has no reader, no storage to manage and no files to back up to.
+    var isAvailable: Bool {
+        #if os(tvOS)
+        return ![.reader, .storage, .backup].contains(self)
+        #else
+        return true
+        #endif
+    }
+
+    var icon: String {
+        switch self {
+        case .general: return "gearshape"
+        case .providers: return "person.2"
+        case .player: return "play.tv"
+        case .subtitles: return "captions.bubble"
+        case .reader: return "book"
+        case .modules: return "puzzlepiece.extension"
+        case .library: return "books.vertical"
+        case .downloads: return "arrow.down.circle"
+        case .storage: return "internaldrive"
+        case .backup: return "arrow.up.arrow.down.circle"
+        case .logs: return "terminal"
+        case .network: return "network"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .general: return String(localized: "settings.general")
+        case .providers: return String(localized: "settings.providers")
+        case .player: return String(localized: "settings.player")
+        case .subtitles: return String(localized: "settings.subtitles")
+        case .reader: return String(localized: "settings.reader")
+        case .modules: return String(localized: "common.modules")
+        case .library: return String(localized: "common.library")
+        case .downloads: return String(localized: "common.downloads")
+        case .storage: return String(localized: "settings.storage_and_cache")
+        case .backup: return String(localized: "settings.backup_and_restore")
+        case .logs: return String(localized: "settings.app_logs")
+        case .network: return String(localized: "settings.advanced_network")
+        }
+    }
+
+    @MainActor @ViewBuilder var destination: some View {
+        switch self {
+        case .general: GeneralSettingsView()
+        case .providers: AccountsSettingsView()
+        case .player: PlayerSettingsView()
+        case .subtitles: SubtitleSettingsPage()
+        case .modules: ModulesSettingsView()
+        case .library: LibrarySettingsView()
+        case .downloads: DownloadsSettingsView()
+        case .logs: SettingsViewLogger()
+        case .network: AdvancedNetworkSettingsView()
+        #if os(tvOS)
+        case .reader, .storage, .backup: EmptyView()
+        #else
+        case .reader: ReaderSettingsView()
+        case .storage: StorageSettingsView()
+        case .backup: BackupSettingsView()
+        #endif
+        }
+    }
+}
 
 struct SettingsView: View {
     @ObservedObject private var aniListAuth = AniListAuthManager.shared
@@ -120,6 +242,11 @@ struct SettingsView: View {
     @AppStorage("preferredQuality") private var preferredQuality: String = "auto"
     #if !os(tvOS)
     @State private var totalUsage = 0
+    #endif
+    #if os(iOS)
+    @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @State private var isScrolled = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
 
     /// The services signed in, short, for the Providers row.
@@ -152,14 +279,23 @@ struct SettingsView: View {
                 // Grouped, as the Mac's own settings are; a List there draws one long flat column.
                 Form { sections }
                     .formStyle(.grouped)
+                #elseif os(iOS)
+                if usesFullScreen {
+                    fullScreenPage
+                } else {
+                    List { sections }
+                        .navigationTitle("settings.settings")
+                        .navigationBarTitleDisplayMode(.large)
+                }
                 #else
                 List { sections }
                 #endif
             }
             .softScrollEdges()
+            #if !os(iOS)
             .navigationTitle("settings.settings")
+            #endif
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.large)
             .onAppear {
                 PlayerPresenter.shared.resetToAppOrientation()
                 Task {
@@ -171,6 +307,149 @@ struct SettingsView: View {
                 Task { totalUsage = await CacheManager.shared.totalDiskUsage }
             }
             #endif
+        }
+    }
+
+    private func pageRow(_ page: SettingsPage) -> some View {
+        NavigationLink { page.destination } label: {
+            SettingsNavRow(icon: page.icon, title: page.title, subtitle: value(of: page))
+        }
+    }
+
+    /// What a page is set to, beside its name.
+    private func value(of page: SettingsPage) -> String? {
+        switch page {
+        case .providers: return providersSubtitle
+        case .player: return playerSubtitle
+        case .modules: return modulesSubtitle
+        case .library: return String(localized: "settings.lists_and_matching")
+        #if !os(tvOS)
+        case .storage: return totalUsage > 0 ? Self.formattedBytes(totalUsage) : nil
+        #endif
+        default: return nil
+        }
+    }
+
+    #if os(iOS)
+    // MARK: - Full-screen design
+
+    private var usesFullScreen: Bool {
+        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+    }
+
+    /// The profile large at the top on its own colour, the main pages as tiles, the rest as rows.
+    /// In the system's light or dark, like the pages it opens.
+    private var fullScreenPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                Button { ProfileManager.shared.isPickerShown = true } label: { SettingsProfileHeader() }
+                    .pressable(scale: 0.98)
+
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    ForEach([SettingsPage.general, .player, .subtitles, .reader, .modules, .providers, .library, .downloads]) { page in
+                        NavigationLink { page.destination } label: { tile(page) }
+                            .pressable(scale: 0.96)
+                    }
+                }
+
+                VStack(spacing: 0) {
+                    ForEach([SettingsPage.storage, .backup, .logs, .network]) { page in
+                        NavigationLink { page.destination } label: { plainRow(page.icon, page.title, value: value(of: page)) }
+                            .buttonStyle(.plain)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("settings.section_about").font(.system(size: 22, weight: .heavy)).tracking(-0.4)
+                        .padding(.bottom, 6)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach([LegalPage.imprint, .privacy, .contributors, .licenses], id: \.title) { page in
+                        NavigationLink { LegalWebView(page: page) } label: { plainRow(page.icon, page.title) }
+                            .buttonStyle(.plain)
+                    }
+                    copyRow(plainRow(Platform.icon, String(localized: "settings.platform"), value: Platform.summary, opens: false),
+                            copying: Platform.summary, toast: String(localized: "settings.platform_copied"))
+                    copyRow(plainRow("info.circle", String(localized: "modules.version"), value: Self.appVersion, opens: false),
+                            copying: Self.appVersion, toast: String(localized: "settings.version_copied"))
+                }
+
+                tmdbNotice
+            }
+            .padding(.horizontal, FullScreenMetrics.margin)
+            .padding(.top, 20)
+            .padding(.bottom, 32)
+            .background(alignment: .top) { SettingsProfileGlow() }
+            // The page starts under the clock, so any scrolling brings it near the top edge.
+            .reportsScrolled(past: -30, to: $isScrolled)
+        }
+        .overlay(alignment: .top) {
+            // Keeps the rows from running through the clock.
+            Color.clear.frame(height: 0)
+                .background(Color(.systemBackground).opacity(isScrolled ? 0.94 : 0).ignoresSafeArea(edges: .top))
+                .animation(.easeOut(duration: 0.2), value: isScrolled)
+        }
+        .background(Color(.systemBackground).ignoresSafeArea())
+        // Hidden, but still the name on the back button of the pages opened from here.
+        .navigationTitle("settings.settings")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarHidden(true)
+    }
+
+    private func tile(_ page: SettingsPage) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            IconView(page.icon)
+                .font(.system(size: 22, weight: .semibold))
+                .frame(height: 26)
+            Spacer(minLength: 10)
+            Text(page.title)
+                .font(.system(size: 17, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            if let value = value(of: page) {
+                Text(value)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .foregroundStyle(.primary)
+        .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+        .padding(14)
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private func plainRow(_ icon: String, _ title: String, value: String? = nil, opens: Bool = true) -> some View {
+        HStack(spacing: 14) {
+            IconView(icon)
+                .font(.system(size: 18, weight: .semibold))
+                .frame(width: 28)
+            Text(title).font(.system(size: 17, weight: .semibold))
+            Spacer(minLength: 8)
+            if let value {
+                Text(value).font(.system(size: 15)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            if opens {
+                IconView("chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(.tertiary)
+            }
+        }
+        .frame(minHeight: 50)
+        .contentShape(Rectangle())
+    }
+    #endif
+
+    /// TMDB's terms ask for its logo and this notice in an About or Credits section.
+    private var tmdbNotice: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Image("TMDBLogo")
+                .resizable()
+                .scaledToFit()
+                .frame(height: 12)
+                .accessibilityLabel("TMDB")
+            Text("settings.this_application_uses_tmdb_and")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -188,126 +467,20 @@ struct SettingsView: View {
             }
 
             Section {
-                NavigationLink {
-                    GeneralSettingsView()
-                } label: {
-                    SettingsNavRow(
-                        icon: "gearshape",
-                        title: String(localized: "settings.general")
-                    )
-                }
-
-                NavigationLink {
-                    AccountsSettingsView()
-                } label: {
-                    SettingsNavRow(
-                        icon: "person.2",
-                        title: String(localized: "settings.providers"),
-                        subtitle: providersSubtitle
-                    )
-                }
-
-                NavigationLink {
-                    PlayerSettingsView()
-                } label: {
-                    SettingsNavRow(
-                        icon: "play.tv",
-                        title: String(localized: "settings.player"),
-                        subtitle: playerSubtitle
-                    )
-                }
-
-                NavigationLink {
-                    SubtitleSettingsPage()
-                } label: {
-                    SettingsNavRow(
-                        icon: "captions.bubble",
-                        title: String(localized: "settings.subtitles")
-                    )
-                }
-
-                #if !os(tvOS)
-                NavigationLink {
-                    ReaderSettingsView()
-                } label: {
-                    SettingsNavRow(
-                        icon: "book",
-                        title: String(localized: "settings.reader")
-                    )
-                }
-                #endif
-
-                NavigationLink {
-                    ModulesSettingsView()
-                } label: {
-                    SettingsNavRow(
-                        icon: "puzzlepiece.extension",
-                        title: String(localized: "common.modules"),
-                        subtitle: modulesSubtitle
-                    )
-                }
+                ForEach([SettingsPage.general, .providers, .player, .subtitles, .reader, .modules].filter(\.isAvailable)) { pageRow($0) }
             } header: {
                 Text("settings.section_preferences")
             }
 
             Section {
-                NavigationLink {
-                    LibrarySettingsView()
-                } label: {
-                    SettingsNavRow(
-                        icon: "books.vertical",
-                        title: String(localized: "common.library"),
-                        subtitle: String(localized: "settings.lists_and_matching")
-                    )
-                }
-
-                NavigationLink {
-                    DownloadsSettingsView()
-                } label: {
-                    SettingsNavRow(
-                        icon: "arrow.down.circle",
-                        title: String(localized: "common.downloads")
-                    )
-                }
-
-                #if !os(tvOS)
-                NavigationLink {
-                    StorageSettingsView()
-                } label: {
-                    SettingsNavRow(
-                        icon: "internaldrive",
-                        title: String(localized: "settings.storage_and_cache"),
-                        subtitle: totalUsage > 0 ? Self.formattedBytes(totalUsage) : nil
-                    )
-                }
-                #endif
+                ForEach([SettingsPage.library, .downloads, .storage].filter(\.isAvailable)) { pageRow($0) }
             } header: {
                 Text("settings.section_library_storage")
             }
 
             Section {
-                #if !os(tvOS)
-                NavigationLink {
-                    BackupSettingsView()
-                } label: {
-                    SettingsNavRow(
-                        icon: "arrow.up.arrow.down.circle",
-                        title: String(localized: "settings.backup_and_restore")
-                    )
-                }
-                #endif
-
-                NavigationLink {
-                    SettingsViewLogger()
-                } label: {
-                    SettingsNavRow(
-                        icon: "terminal",
-                        title: String(localized: "settings.app_logs")
-                    )
-                }
-
-                // Expert settings for blocked regions, deliberately last.
-                NavigationLink { AdvancedNetworkSettingsView() } label: { SettingsNavRow(icon: "network", title: String(localized: "settings.advanced_network")) }
+                // The network page is for blocked regions, deliberately last.
+                ForEach([SettingsPage.backup, .logs, .network].filter(\.isAvailable)) { pageRow($0) }
             } header: {
                 Text("settings.section_data")
             }
@@ -321,17 +494,7 @@ struct SettingsView: View {
                     }
                 }
 
-                // TMDB's terms ask for its logo and this notice in an About or Credits section.
-                VStack(alignment: .leading, spacing: 8) {
-                    Image("TMDBLogo")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(height: 12)
-                        .accessibilityLabel("TMDB")
-                    Text("settings.this_application_uses_tmdb_and")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
+                tmdbNotice
                 .padding(.vertical, 4)
             } header: {
                 Text("settings.section_about")
@@ -350,7 +513,7 @@ struct SettingsView: View {
     /// A row that copies its value when tapped, for pasting into a bug report. Apple TV has no
     /// clipboard, so it's a plain row there.
     @ViewBuilder
-    private func copyRow(_ row: SettingsNavRow, copying value: String, toast: String) -> some View {
+    private func copyRow(_ row: some View, copying value: String, toast: String) -> some View {
         #if os(tvOS)
         row
         #else

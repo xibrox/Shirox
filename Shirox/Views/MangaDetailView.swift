@@ -33,6 +33,9 @@ struct MangaDetailView: View {
     /// The buttons the match and list-entry sheets grow out of.
     @Namespace private var sheetZoom
     @State private var leadingInset: CGFloat = 0
+    @State private var selectedTab = 0
+    @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     #if !os(tvOS)
     @ObservedObject private var mangaDownloads = MangaDownloadManager.shared
@@ -90,18 +93,29 @@ struct MangaDetailView: View {
         // fire — leaving the screen permanently blank.
         Group {
             if let detail = vm.detail {
-                detailScrollView(detail)
+                if usesFullScreen {
+                    #if os(iOS)
+                    fullScreenContent(detail)
+                    #endif
+                } else {
+                    detailScrollView(detail)
+                }
             } else if let error = vm.errorMessage {
                 ContentUnavailableView(
                     "detail.couldnt_load_manga",
                     systemImage: "exclamationmark.triangle",
                     description: Text(error)
                 )
+                .fullScreenState()
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
                         Button("common.retry") { Task { await vm.load(item: item) } }
                     }
                 }
+            } else if usesFullScreen {
+                #if os(iOS)
+                FullScreenDetailSkeleton(title: item.title, imageURL: item.image)
+                #endif
             } else {
                 VStack(spacing: 12) {
                     ProgressView().scaleEffect(1.2)
@@ -118,6 +132,7 @@ struct MangaDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundHidden()
         .scrollAwareNavTitle(vm.detail?.title ?? item.title)
+        .modifier(DarkBars(isActive: usesFullScreen && (vm.detail != nil || vm.errorMessage == nil)))
         .appTint()
         .fullScreenCover(item: $readerContext) { ctx in
             MangaReaderView(context: ctx)
@@ -297,6 +312,52 @@ struct MangaDetailView: View {
     }
 
     // MARK: - Layout
+
+    private var usesFullScreen: Bool {
+        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+    }
+
+    #if os(iOS)
+    /// The iPhone page: artwork, title and Read on the first screen, then the chapters, related
+    /// manga and details as tabs.
+    private func fullScreenContent(_ detail: MangaDetail) -> some View {
+        let synopsis = detail.description.isEmpty ? (vm.enrichment?.plainDescription ?? "") : detail.description
+        let relations = (vm.enrichment?.relations?.edges ?? []).filter { $0.node.isManga }
+        var tabs = [(id: 0, title: String(localized: "detail.chapters_menu"))]
+        if !relations.isEmpty { tabs.append((id: 1, title: String(localized: "detail.relations"))) }
+        tabs.append((id: 2, title: String(localized: "library.details")))
+        let showDetails = { withAnimation(.easeInOut(duration: 0.22)) { selectedTab = 2 } }
+        return FullScreenDetail(
+            title: detail.title,
+            facts: [effectiveModule?.sourceName, vm.enrichment?.averageScore.map { "\($0)%" }, vm.enrichment?.statusDisplay]
+                .compactMap { $0 },
+            synopsis: synopsis,
+            imageURL: detail.image,
+            space: "mangaDetailScroll",
+            onMore: showDetails
+        ) {
+            VStack(spacing: 12) {
+                readButton(detail)
+                libraryControls(detail)
+            }
+        } content: {
+            FullScreenTabs(tabs: tabs, selection: $selectedTab) { EmptyView() }
+            Group {
+                switch selectedTab {
+                case 0: chaptersSection(detail)
+                case 1: mangaRelationsSection(relations)
+                default:
+                    VStack(alignment: .leading, spacing: 24) {
+                        FullScreenGenres(genres: vm.enrichment?.genres ?? detail.tags)
+                        MediaDetailsContent(aniListID: mangaAniListID, synopsis: synopsis)
+                    }
+                    .padding(.horizontal, 16)
+                }
+            }
+            .padding(.horizontal, FullScreenMetrics.margin - 16)
+        }
+    }
+    #endif
 
     private func detailScrollView(_ detail: MangaDetail) -> some View {
         let displayTags = vm.enrichment?.genres ?? detail.tags
@@ -499,12 +560,11 @@ struct MangaDetailView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
                     ForEach(edges) { edge in
-                        NavigationLink {
+                        CardLink {
                             AniListMangaDetailView(mediaId: edge.node.id, preloadedMedia: edge.node)
-                        } label: {
+                        } card: {
                             MangaRelationCard(edge: edge)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -528,15 +588,9 @@ struct MangaDetailView: View {
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(
-                Capsule()
-                    .strokeBorder(Color.primary.opacity(0.15), lineWidth: 1)
-            )
-            .foregroundStyle(.primary)
+            .watchCapsule()
         }
-        .buttonStyle(.plain)
+        .pressable()
         .disabled(liveChapters(for: detail).isEmpty)
     }
     #endif
@@ -587,7 +641,7 @@ struct MangaDetailView: View {
             .overlay(Capsule().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
             .foregroundStyle(.primary)
         }
-        .buttonStyle(.plain)
+        .pressable()
         .zoomSource(zoomID, in: sheetZoom, cornerRadius: 22)
     }
     #endif
@@ -617,8 +671,11 @@ struct MangaDetailView: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center) {
                 HStack(spacing: 8) {
-                    Text("detail.chapters_menu")
-                        .font(.title3.weight(.bold))
+                    // On the full-screen page the tab says it.
+                    if !usesFullScreen {
+                        Text("detail.chapters_menu")
+                            .font(.title3.weight(.bold))
+                    }
                     Text("\(visibleChapters.count)")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(platformBackground)
@@ -640,7 +697,7 @@ struct MangaDetailView: View {
                                 .frame(width: 36, height: 36)
                                 .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
                         }
-                        .buttonStyle(.plain)
+                        .pressable()
                         .accessibilityLabel("detail.delete_downloaded_chapters")
                         .confirmationDialog("detail.delete_all_downloaded_chapters \(downloadedItemsForThisManga.count)",
                                             isPresented: $confirmDeleteAllDownloads, titleVisibility: .visible) {
@@ -662,7 +719,7 @@ struct MangaDetailView: View {
                             .background(isSelectionMode ? Color.primary : Color.clear, in: Circle())
                             .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
                     }
-                    .buttonStyle(.plain)
+                    .pressable()
                     #endif
 
                     Button {
@@ -670,14 +727,16 @@ struct MangaDetailView: View {
                             newestFirst.toggle()
                         }
                     } label: {
-                        IconView(newestFirst ? "arrow.down" : "arrow.up")
+                        IconView("arrow.up")
                             .font(.system(size: 14, weight: .bold))
+                            .rotationEffect(.degrees(newestFirst ? 180 : 0))
+                            .animation(.spring(response: 0.35, dampingFraction: 0.7), value: newestFirst)
                             .foregroundStyle(.primary)
                             .frame(width: 36, height: 36)
                             .background(.ultraThinMaterial, in: Circle())
                             .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
                     }
-                    .buttonStyle(.plain)
+                    .pressable()
                 }
             }
             .padding(.horizontal, 16)
@@ -983,7 +1042,7 @@ private struct MangaChapterRowView: View {
                                     .font(.caption).foregroundStyle(.orange)
                                     .padding(8).background(Color.primary.opacity(0.1), in: Circle())
                             }
-                            .buttonStyle(.plain)
+                            .pressable()
                         }
                     } else if let onDownload {
                         Button(action: onDownload) {
@@ -991,7 +1050,7 @@ private struct MangaChapterRowView: View {
                                 .font(.caption.weight(.semibold)).foregroundStyle(.primary)
                                 .padding(8).background(Color.primary.opacity(0.1), in: Circle())
                         }
-                        .buttonStyle(.plain)
+                        .pressable()
                     }
 
                     IconView("book.fill")
@@ -1022,7 +1081,7 @@ private struct MangaChapterRowView: View {
             .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
             .contentShape(RoundedRectangle(cornerRadius: 14))
         }
-        .buttonStyle(ChapterPressStyle())
+        .buttonStyle(PressStyle(scale: 0.97))
         .contextMenu {
             if isRead {
                 Button { onMarkUnread?() } label: {
@@ -1050,14 +1109,5 @@ private struct MangaChapterRowView: View {
                 }
             }
         }
-    }
-}
-
-private struct ChapterPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
-            .opacity(configuration.isPressed ? 0.92 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

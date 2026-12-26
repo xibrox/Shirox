@@ -74,10 +74,15 @@ struct AniListDetailView: View {
     @State private var watchOrder: [TVDBMappingService.AniraMediaEntry] = []
     @State private var leadingInset: CGFloat = 0
     @AppStorage(DetailLayoutSetting.cinematicKey) private var cinematicLayout = true
+    @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
 
     /// The full-window artwork layout, on an iPad or a Mac.
     private var usesCinematicLayout: Bool {
         DetailLayoutSetting.usesCinematic(enabled: cinematicLayout, horizontalSizeClass: horizontalSizeClass)
+    }
+
+    private var usesFullScreen: Bool {
+        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
     }
 
     private var platformBackground: Color {
@@ -168,6 +173,10 @@ struct AniListDetailView: View {
                     .adaptiveSheet(isPresented: $showDetailsSheet) {
                         MediaDetailsSheet(aniListID: pageAniListID, synopsis: media.plainDescription ?? "")
                     }
+            } else if usesFullScreen {
+                #if os(iOS)
+                fullScreenContent(media: media)
+                #endif
             } else {
                 content(media: media)
             }
@@ -176,7 +185,11 @@ struct AniListDetailView: View {
             #endif
         } else if vm.isLoading {
             #if !os(tvOS)
-            if usesCinematicLayout {
+            if usesFullScreen {
+                #if os(iOS)
+                FullScreenDetailSkeleton()
+                #endif
+            } else if usesCinematicLayout {
                 CinematicDetailSkeleton(leadingInset: leadingInset)
             } else {
                 loadingSkeletonView
@@ -190,6 +203,7 @@ struct AniListDetailView: View {
                 systemImage: "wifi.slash",
                 description: Text(error)
             )
+            .fullScreenState()
         }
     }
 
@@ -347,7 +361,7 @@ struct AniListDetailView: View {
                     // On a Mac, Save sits in the window's toolbar; the cinematic page has it
                     // beside Play.
                     #if os(iOS)
-                    if !usesCinematicLayout {
+                    if !usesCinematicLayout && !usesFullScreen {
                         BookmarkButton(media: vm.media)
                     }
                     #endif
@@ -380,7 +394,11 @@ struct AniListDetailView: View {
                                                                         simkl: pageSimklID))
                 }
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                if usesFullScreen { BookmarkButton(media: vm.media, style: .toolbar) }
+            }
         }
+        .modifier(DarkBars(isActive: usesFullScreen && (vm.media != nil || vm.isLoading)))
         .adaptiveSheet(item: $simklEdit) { target in
             SimklAnimeEditSheet(target: target)
                 .zoomingOut(of: "edit", in: sheetZoom)
@@ -921,7 +939,7 @@ struct AniListDetailView: View {
                                             .strokeBorder(Color.primary.opacity(0.15), lineWidth: 1)
                                     )
                             }
-                            .buttonStyle(.plain)
+                            .pressable()
                         }
                         #endif
                         }
@@ -1032,16 +1050,9 @@ struct AniListDetailView: View {
             }
             .padding(.horizontal, cinematic ? 26 : 0)
             .frame(maxWidth: cinematic ? nil : .infinity)
-            .frame(height: 46)
-            .background(cinematic ? AnyShapeStyle(Color.white) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
-            .overlay(
-                Capsule()
-                    .strokeBorder(Color.primary.opacity(cinematic ? 0 : 0.15), lineWidth: 1)
-            )
-            .foregroundStyle(cinematic ? Color.black : Color.primary)
-            .contentShape(Capsule())
+            .watchCapsule(cinematic: cinematic)
         }
-        .buttonStyle(.plain)
+        .pressable()
         .disabled(total == 0)
         .contextMenu {
             if total > 0 {
@@ -1321,14 +1332,16 @@ struct AniListDetailView: View {
                 Button {
                     isReversed.toggle()
                 } label: {
-                    IconView(isReversed ? "arrow.down" : "arrow.up")
+                    IconView("arrow.up")
                         .font(.system(size: 16, weight: .bold))
+                        .rotationEffect(.degrees(isReversed ? 180 : 0))
+                        .animation(.spring(response: 0.35, dampingFraction: 0.7), value: isReversed)
                         .foregroundStyle(.primary)
                         .frame(width: 42, height: 42)
                         .background(.ultraThinMaterial, in: Circle())
                         .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
                 }
-                .buttonStyle(.plain)
+                .pressable()
                 .help(isReversed ? String(localized: "detail.newest_episodes_first_show_oldest") : String(localized: "detail.oldest_episodes_first_show_newest"))
                 .padding(.trailing, 4)
 
@@ -1346,7 +1359,7 @@ struct AniListDetailView: View {
                                 .background(.ultraThinMaterial, in: Circle())
                                 .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
                         }
-                        .buttonStyle(.plain)
+                        .pressable()
                     }
                 }
                 #else
@@ -1361,7 +1374,7 @@ struct AniListDetailView: View {
                             .background(.ultraThinMaterial, in: Circle())
                             .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
                     }
-                    .buttonStyle(.plain)
+                    .pressable()
                 }
                 #endif
             }
@@ -1487,7 +1500,7 @@ struct AniListDetailView: View {
             )
         }
         .foregroundStyle(.primary)
-        .buttonStyle(.plain)
+        .pressable()
     }
 
     #if !os(tvOS)
@@ -1651,12 +1664,11 @@ struct AniListDetailView: View {
             VStack(alignment: .leading, spacing: 16) {
                 LazyVGrid(columns: columns, spacing: 12) {
                     ForEach(animeRelations) { edge in
-                        NavigationLink {
+                        CardLink {
                             AniListDetailView(mediaId: edge.node.id, preloadedMedia: edge.node)
-                        } label: {
+                        } card: {
                             RelationCard(edge: edge)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -1776,6 +1788,14 @@ struct AniListDetailView: View {
                 ) { isReversed.toggle() }
             }
 
+            episodeShelf(media: media, totalEpisodes: totalEpisodes, cardWidth: CinematicMetrics.episodeCardWidth)
+        }
+    }
+
+    /// The episodes as a row of cards opening on the one up next, under the bar for picking downloads.
+    @ViewBuilder
+    private func episodeShelf(media: Media, totalEpisodes: Int, cardWidth: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
             if isSelectionMode {
                 selectionBar(totalEpisodes: totalEpisodes)
                     .padding(.horizontal, CinematicMetrics.margin)
@@ -1794,10 +1814,10 @@ struct AniListDetailView: View {
                 CinematicShelf(items: sorted.map { EpisodeNumberItem(id: $0) },
                                initialIndex: sorted.firstIndex(of: upNext)) { item in
                     episodeItem(item.id, media: media, totalEpisodes: totalEpisodes, style: .card)
-                        .frame(width: CinematicMetrics.episodeCardWidth)
+                        .frame(width: cardWidth)
                 }
-                // A new range or order starts the row over.
-                .id("\(window.lowerBound)-\(isReversed)")
+                // A new range starts the row over; another order keeps its place.
+                .id(window.lowerBound)
             } else {
                 Text("detail.episode_count_not_available")
                     .font(.subheadline)
@@ -1814,17 +1834,119 @@ struct AniListDetailView: View {
             VStack(alignment: .leading, spacing: 14) {
                 CinematicSectionHeader(title: String(localized: "detail.relations"))
                 CinematicShelf(items: edges) { edge in
-                    NavigationLink {
+                    CardLink {
                         AniListDetailView(mediaId: edge.node.id, preloadedMedia: edge.node)
-                    } label: {
+                    } card: {
                         RelationCard(edge: edge)
                     }
-                    .buttonStyle(.plain)
                     .frame(width: CinematicMetrics.relationCardWidth)
                 }
             }
         }
     }
+
+    #if os(iOS)
+    // MARK: - Full-screen layout
+
+    /// The iPhone page: artwork, title and Watch on the first screen, with the episodes, related
+    /// titles and details as tabs under them.
+    private func fullScreenContent(media: Media) -> some View {
+        let hasEpisodes = !isSingleEpisode(media)
+        let synopsis = media.plainDescription ?? ""
+        // A film has no episode list, so its first tab is the related titles.
+        let tab = Binding(get: { !hasEpisodes && selectedTab == 0 ? 1 : selectedTab }, set: { selectedTab = $0 })
+        let tabs = [(id: 0, title: String(localized: "common.episodes")),
+                    (id: 1, title: String(localized: "detail.relations")),
+                    (id: 2, title: String(localized: "library.details"))]
+        let showDetails = { withAnimation(.easeInOut(duration: 0.22)) { selectedTab = 2 } }
+        return FullScreenDetail(
+            title: media.title.displayTitle,
+            facts: [media.averageScore.map { "\($0)%" }, media.statusDisplay, media.seasonYear.map(String.init)].compactMap { $0 },
+            synopsis: synopsis,
+            imageURL: media.coverImage.extraLarge ?? media.coverImage.large ?? "",
+            tvdbID: media.usesTVDBArtwork ? (media.id, media.provider) : nil,
+            space: "heroScroll",
+            onMore: showDetails
+        ) {
+            HStack(spacing: 12) {
+                watchButton(media: media)
+                if hasEpisodes && ((media.episodes ?? 0) > 0 || media.status == "RELEASING") {
+                    CinematicCircleButton(
+                        systemImage: isSelectionMode ? "xmark" : "arrow.down",
+                        isOn: isSelectionMode,
+                        help: isSelectionMode ? String(localized: "detail.stop_picking_episodes") : String(localized: "detail.pick_episodes_to_download")
+                    ) {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                            isSelectionMode.toggle()
+                            if isSelectionMode { selectedTab = 0 } else { selectedEpisodeNumbers.removeAll() }
+                        }
+                    }
+                }
+            }
+        } content: {
+            FullScreenTabs(tabs: hasEpisodes ? tabs : Array(tabs.dropFirst()), selection: tab) {
+                if tab.wrappedValue == 0 { episodeOptions(media: media) }
+            }
+            switch tab.wrappedValue {
+            case 0:
+                let total = episodeTotal(for: media)
+                if total > 100 {
+                    episodeRangeMenu(totalEpisodes: total)
+                        .padding(.horizontal, FullScreenMetrics.margin)
+                }
+                episodeShelf(media: media, totalEpisodes: total, cardWidth: FullScreenMetrics.episodeCardWidth)
+            case 1:
+                VStack(alignment: .leading, spacing: 20) {
+                    WatchOrderSection(entries: watchOrder)
+                    if watchOrder.isEmpty || media.relations?.edges.contains(where: { $0.node.type != "MANGA" }) == true {
+                        relationsSection(relations: media.relations?.edges ?? [])
+                    }
+                }
+                .padding(.horizontal, FullScreenMetrics.margin - 16)
+            default:
+                VStack(alignment: .leading, spacing: 24) {
+                    FullScreenGenres(genres: media.genres ?? [])
+                    MediaDetailsContent(aniListID: pageAniListID, synopsis: synopsis)
+                }
+                .padding(.horizontal, FullScreenMetrics.margin)
+            }
+        }
+        .alert("detail.reset_progress", isPresented: $showResetConfirmation) {
+            Button("common.reset", role: .destructive) {
+                ContinueWatchingManager.shared.resetProgress(
+                    aniListID: media.id, moduleId: nil, mediaTitle: "")
+            }
+            Button("common.cancel", role: .cancel) {}
+        } message: {
+            Text("detail.this_will_clear_all_watched \(media.title.displayTitle)")
+        }
+    }
+
+    /// The order of the episodes, and starting the show over.
+    @ViewBuilder
+    private func episodeOptions(media: Media) -> some View {
+        if continueWatching.hasProgress(aniListID: media.id, moduleId: nil, mediaTitle: "") {
+            optionButton("arrow.counterclockwise", label: String(localized: "detail.reset_progress")) { showResetConfirmation = true }
+        }
+        optionButton("arrow.up", label: isReversed ? String(localized: "detail.newest_episodes_first_show_oldest")
+                                                   : String(localized: "detail.oldest_episodes_first_show_newest"),
+                     turned: isReversed) { isReversed.toggle() }
+    }
+
+    private func optionButton(_ icon: String, label: String, turned: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            IconView(icon)
+                .font(.system(size: 17, weight: .bold))
+                .rotationEffect(.degrees(turned ? 180 : 0))
+                .animation(.spring(response: 0.35, dampingFraction: 0.7), value: turned)
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 44)
+                .contentShape(Rectangle())
+        }
+        .pressable()
+        .accessibilityLabel(label)
+    }
+    #endif
     #endif
 }
 

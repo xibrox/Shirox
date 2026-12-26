@@ -26,6 +26,9 @@ struct SimklTitlePage: View {
     @State private var busy = false
     @State private var message: String?
     @State private var leadingInset: CGFloat = 0
+    @State private var selectedTab = 0
+    @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     // Playing: the picker, then — when it offers several streams — the stream choice.
     @State private var picker: PlayRequest?
     @State private var choice: StreamChoice?
@@ -55,45 +58,13 @@ struct SimklTitlePage: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                hero
-                    .frame(maxWidth: .infinity)
-                VStack(alignment: .leading, spacing: 0) {
-                    genres
-                    if let overview = details?.overview, !overview.isEmpty {
-                        SynopsisSection(text: overview)
-                            .padding(.top, 16)
-                    } else if detailsFailed {
-                        HStack {
-                            Text("library.couldnt_load_the_details").foregroundStyle(.secondary)
-                            Button("common.retry") { Task { await load() } }
-                        }
-                        .font(.subheadline)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 16)
-                    }
-                    actionRow
-                        .padding(.horizontal, 16)
-                        .padding(.top, 16)
-                        .padding(.bottom, 8)
-                    entryLine
-                        .padding(.horizontal, 16)
-                    if kind.hasSimklEpisodes { episodesSection }
-                }
-                .padding(.leading, leadingInset)
-                .padding(.bottom, 32)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .softScrollEdges([.bottom, .leading, .trailing])
-        .hideScrollEdgeEffect(.top)
-        .coordinateSpace(name: Self.scrollSpace)
+        page
         .observeSafeAreaLeading($leadingInset)
         #if os(iOS)
         .ignoresSafeArea(edges: [.top, .leading])
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundHidden()
+        .modifier(DarkBars(isActive: usesFullScreen))
         #endif
         .scrollAwareNavTitle(title)
         .task { await load() }
@@ -132,6 +103,102 @@ struct SimklTitlePage: View {
                     self.choice = nil
                 })
         }
+    }
+
+    private var usesFullScreen: Bool {
+        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+    }
+
+    @ViewBuilder private var page: some View {
+        if usesFullScreen {
+            #if os(iOS)
+            fullScreenContent
+            #endif
+        } else {
+            listPage
+        }
+    }
+
+    #if os(iOS)
+    /// The iPhone page: artwork, title and Watch on the first screen, then the episodes and
+    /// details as tabs.
+    private var fullScreenContent: some View {
+        let hasEpisodes = kind.hasSimklEpisodes
+        let tab = Binding(get: { hasEpisodes ? selectedTab : 1 }, set: { selectedTab = $0 })
+        let tabs = [(id: 0, title: String(localized: "common.episodes")), (id: 1, title: String(localized: "library.details"))]
+        return FullScreenDetail(
+            title: title,
+            facts: [details?.rating.map { String(format: "%.1f", $0) }, details?.status?.capitalized, details?.year.map(String.init)]
+                .compactMap { $0 },
+            synopsis: details?.overview ?? "",
+            // Simkl's posters are too small to fill a screen; its fanart does, cropped.
+            imageURL: details?.fanartURL ?? posterURL ?? "",
+            space: Self.scrollSpace,
+            onMore: hasEpisodes ? { withAnimation(.easeInOut(duration: 0.22)) { selectedTab = 1 } } : nil
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                actionRow
+                entryLine
+            }
+        } content: {
+            FullScreenTabs(tabs: hasEpisodes ? tabs : [tabs[1]], selection: tab) { EmptyView() }
+            if detailsFailed {
+                HStack {
+                    Text("library.couldnt_load_the_details").foregroundStyle(.secondary)
+                    Button("common.retry") { Task { await load() } }
+                }
+                .font(.subheadline)
+                .padding(.horizontal, FullScreenMetrics.margin)
+            }
+            if tab.wrappedValue == 0 {
+                episodesSection
+                    .padding(.horizontal, FullScreenMetrics.margin - 16)
+            } else {
+                VStack(alignment: .leading, spacing: 24) {
+                    FullScreenGenres(genres: details?.genres ?? [])
+                    MediaDetailsContent(aniListID: nil, synopsis: details?.overview ?? "")
+                }
+                .padding(.horizontal, FullScreenMetrics.margin)
+            }
+        }
+    }
+    #endif
+
+    private var listPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                hero
+                    .frame(maxWidth: .infinity)
+                VStack(alignment: .leading, spacing: 0) {
+                    genres
+                    if let overview = details?.overview, !overview.isEmpty {
+                        SynopsisSection(text: overview)
+                            .padding(.top, 16)
+                    } else if detailsFailed {
+                        HStack {
+                            Text("library.couldnt_load_the_details").foregroundStyle(.secondary)
+                            Button("common.retry") { Task { await load() } }
+                        }
+                        .font(.subheadline)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 16)
+                    }
+                    actionRow
+                        .padding(.horizontal, 16)
+                        .padding(.top, 16)
+                        .padding(.bottom, 8)
+                    entryLine
+                        .padding(.horizontal, 16)
+                    if kind.hasSimklEpisodes { episodesSection }
+                }
+                .padding(.leading, leadingInset)
+                .padding(.bottom, 32)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .softScrollEdges([.bottom, .leading, .trailing])
+        .hideScrollEdgeEffect(.top)
+        .coordinateSpace(name: Self.scrollSpace)
     }
 
     // MARK: - Hero (as AniListDetailView.heroSection)
@@ -272,10 +339,7 @@ struct SimklTitlePage: View {
                     .font(.system(size: 15, weight: .bold))
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 46)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
-            .foregroundStyle(.primary)
+            .watchCapsule()
         }
         .buttonStyle(.plain)
         .disabled(kind.hasSimklEpisodes && target == nil)

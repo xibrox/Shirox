@@ -18938,67 +18938,67 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pausiert · %lld%"
+            "value" : "Pausiert · %lld%%"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Paused · %lld%"
+            "value" : "Paused · %lld%%"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En pausa · %lld%"
+            "value" : "En pausa · %lld%%"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En pause · %lld%"
+            "value" : "En pause · %lld%%"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dijeda · %lld%"
+            "value" : "Dijeda · %lld%%"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In pausa · %lld%"
+            "value" : "In pausa · %lld%%"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一時停止中 · %lld%"
+            "value" : "一時停止中 · %lld%%"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wstrzymano · %lld%"
+            "value" : "Wstrzymano · %lld%%"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pausado · %lld%"
+            "value" : "Pausado · %lld%%"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Приостановлено · %lld%"
+            "value" : "Приостановлено · %lld%%"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "หยุดชั่วคราว · %lld%"
+            "value" : "หยุดชั่วคราว · %lld%%"
           }
         },
         "tr" : {
@@ -19010,13 +19010,13 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Đã tạm dừng · %lld%"
+            "value" : "Đã tạm dừng · %lld%%"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已暂停 · %lld%"
+            "value" : "已暂停 · %lld%%"
           }
         }
       }
@@ -78959,6 +78959,182 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "强制横屏模式"
+          }
+        }
+      }
+    },
+    "settings.full_screen_design" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vollbild-Design"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full-Screen Design"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diseño a pantalla completa"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Design plein écran"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desain Layar Penuh"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Design a schermo intero"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全画面デザイン"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wygląd pełnoekranowy"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Design em tela cheia"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Полноэкранный дизайн"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ดีไซน์เต็มหน้าจอ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam Ekran Tasarım"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thiết kế toàn màn hình"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全屏设计"
+          }
+        }
+      }
+    },
+    "settings.full_screen_design_note" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Artwork füllt die Startseite, die Serienseiten und die Bibliothek. Schalte es aus, um zum alten Design zurückzukehren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artwork fills Home, show pages and the Library. Turn off to go back to the old design."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las ilustraciones llenan el Inicio, las páginas de las series y la Biblioteca. Desactívalo para volver al diseño anterior."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les illustrations remplissent l’accueil, les pages des séries et la bibliothèque. Désactivez pour revenir à l’ancien design."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gambar memenuhi Beranda, halaman serial, dan Pustaka. Matikan untuk kembali ke desain lama."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le immagini riempiono la Home, le pagine delle serie e la Libreria. Disattiva per tornare al vecchio design."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホーム、作品ページ、ライブラリにアートワークが大きく表示されます。オフにすると以前のデザインに戻ります。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grafiki wypełniają ekran główny, strony seriali i bibliotekę. Wyłącz, aby wrócić do starego wyglądu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As artes ocupam o Início, as páginas das séries e a Biblioteca. Desative para voltar ao design antigo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обложки заполняют главную, страницы сериалов и библиотеку. Выключите, чтобы вернуть старый дизайн."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ภาพปกจะเต็มหน้าหลัก หน้าของเรื่อง และคลัง ปิดเพื่อกลับไปใช้ดีไซน์เดิม"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Görseller Ana Sayfa'yı, dizi sayfalarını ve Kitaplığı doldurur. Eski tasarıma dönmek için kapatın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ảnh nghệ thuật lấp đầy Trang chủ, trang chương trình và Thư viện. Hãy tắt để quay lại thiết kế cũ."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "海报图会铺满主页、作品页面和资料库。关闭即可恢复旧版设计。"
           }
         }
       }

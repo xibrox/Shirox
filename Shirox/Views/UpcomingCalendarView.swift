@@ -43,6 +43,13 @@ struct AiringEpisode: Identifiable {
         let episodes = lastEpisode.map { String(localized: "home.episodes \(episode) \($0)") } ?? String(localized: "common.episode \(episode)")
         return season.map { String(localized: "home.season \($0) \(episodes)") } ?? episodes
     }
+
+    /// How long until it airs, in the system's words: "in 3 hours".
+    var countdown: String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .full
+        return formatter.localizedString(for: airingAt, relativeTo: Date())
+    }
 }
 
 /// Simkl's calendar as the Upcoming schedule — no networking, so it's testable.
@@ -273,31 +280,55 @@ final class UpcomingCalendarViewModel: ObservableObject {
 /// anime, shows or movies.
 struct UpcomingCalendarView: View {
     @StateObject private var vm = UpcomingCalendarViewModel()
+    /// The day on screen; nil until one is picked: the first then.
+    @State private var selectedDay: Date?
+    #if os(iOS)
+    @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var usesFullScreen: Bool {
+        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+    }
+    #endif
 
     /// A page pushed onto Home's navigation, so the back button closes it.
     var body: some View {
         Group {
             if vm.isLoading && vm.days.isEmpty {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .fullScreenState()
             } else if let errorMessage = vm.errorMessage, vm.days.isEmpty {
                 ContentUnavailableView(
                     "common.couldnt_load",
                     systemImage: "exclamationmark.triangle",
                     description: Text(errorMessage)
                 )
+                .fullScreenState()
             } else if vm.days.isEmpty {
                 ContentUnavailableView(
                     LocalizedStringKey(vm.emptyTitle),
                     systemImage: "calendar",
                     description: Text(vm.emptyDescription)
                 )
+                .fullScreenState()
             } else {
+                #if os(tvOS)
                 list
+                #elseif os(iOS)
+                if usesFullScreen {
+                    FullScreenSchedule(days: vm.days, selectedDay: $selectedDay) { await vm.load() }
+                } else {
+                    dayPage
+                }
+                #else
+                dayPage
+                #endif
             }
         }
         .navigationTitle("shared.upcoming")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(ScheduleBar(isClear: usesFullScreen))
         #endif
         .toolbar {
             // The condition lives inside the item, not around it: a bare `if` in a toolbar
@@ -309,6 +340,9 @@ struct UpcomingCalendarView: View {
                     // A Mac shows the navigation title already, at the toolbar's leading edge.
                     #if !os(macOS)
                     Text("shared.upcoming").font(.headline)
+                        #if os(iOS)
+                        .foregroundStyle(usesFullScreen ? Color.white : .primary)
+                        #endif
                     #endif
                 }
             }
@@ -325,6 +359,7 @@ struct UpcomingCalendarView: View {
         .task(id: vm.simklKind) { await vm.load() }
     }
 
+    #if os(tvOS)
     private var list: some View {
         List {
             ForEach(vm.days, id: \.date) { day in
@@ -373,6 +408,136 @@ struct UpcomingCalendarView: View {
         .padding(.vertical, 2)
         .fullTitleContextMenu(entry.media.title.displayTitle)
     }
+    #else
+    // MARK: - A day at a time
+
+    private var current: (date: Date, episodes: [AiringEpisode])? {
+        vm.days.first { $0.date == selectedDay } ?? vm.days.first
+    }
+
+    /// The week along the top; the day's next broadcast large, the others as cards under it.
+    private var dayPage: some View {
+        ScrollView {
+            if let current {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if let next = current.episodes.first {
+                        link(next) { nextCard(next) }
+                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 12)], spacing: 10) {
+                        ForEach(current.episodes.dropFirst()) { entry in
+                            link(entry) { card(entry) }
+                        }
+                    }
+                }
+                .padding(16)
+                .id(current.date)
+                .transition(.opacity)
+            }
+        }
+        .softScrollEdges()
+        .safeAreaInset(edge: .top, spacing: 0) { weekStrip }
+        #if os(iOS)
+        .refreshable { await vm.load() }
+        #endif
+    }
+
+    private var weekStrip: some View {
+        HStack(spacing: 4) {
+            ForEach(vm.days, id: \.date) { day in
+                let isOn = day.date == current?.date
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { selectedDay = day.date }
+                } label: {
+                    VStack(spacing: 4) {
+                        Text(day.date.formatted(.dateTime.weekday(.abbreviated)))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(isOn ? .primary : .secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Text(day.date.formatted(.dateTime.day()))
+                            .font(.headline)
+                            .monospacedDigit()
+                            .foregroundStyle(isOn ? Color.primary : .secondary)
+                            .frame(width: 38, height: 38)
+                            .background(Color.primary.opacity(isOn ? 0.12 : 0), in: Circle())
+                            .overlay(Circle().strokeBorder(Color.primary.opacity(isOn ? 0.6 : 0), lineWidth: 1.5))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .pressable()
+                .accessibilityLabel(Self.dayLabel(for: day.date))
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .frame(maxWidth: 560)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+    }
+
+    private func link<Label: View>(_ entry: AiringEpisode, @ViewBuilder label: () -> Label) -> some View {
+        NavigationLink { MediaDestination(media: entry.media) } label: { label() }
+            .pressable(scale: 0.98)
+            .fullTitleContextMenu(entry.media.title.displayTitle)
+    }
+
+    private func nextCard(_ entry: AiringEpisode) -> some View {
+        Color.secondary.opacity(0.15)
+            .overlay {
+                CachedAsyncImage(urlString: entry.media.bannerImage ?? entry.media.coverImage.extraLarge ?? entry.media.coverImage.large ?? "")
+            }
+            .overlay {
+                LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
+            }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 3) {
+                    if !entry.isRelease {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(entry.airingAt, style: .time).font(.title3.weight(.bold)).monospacedDigit()
+                            Text(entry.countdown).font(.subheadline.weight(.medium)).opacity(0.85)
+                        }
+                    }
+                    CardTitle(entry.media.title.displayTitle).font(.title3.weight(.bold))
+                    Text(entry.caption).font(.subheadline).opacity(0.85)
+                }
+                .foregroundStyle(.white)
+                .padding(16)
+            }
+            .frame(height: 200)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+    }
+
+    private func card(_ entry: AiringEpisode) -> some View {
+        HStack(spacing: 14) {
+            CachedAsyncImage(urlString: entry.media.coverImage.thumb ?? "")
+                .frame(width: 56, height: 80)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
+                CardTitle(entry.media.title.displayTitle)
+                    .font(.subheadline.weight(.semibold))
+                Text(entry.caption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if !entry.isRelease {
+                Text(entry.airingAt, style: .time)
+                    .font(.subheadline.weight(.bold))
+                    .monospacedDigit()
+            }
+        }
+        .foregroundStyle(.primary)
+        .padding(10)
+        .padding(.trailing, 6)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+    #endif
 
     /// "Today" and "Tomorrow" read faster than a date when they apply; everything else gets its
     /// weekday, since a week never repeats one.
@@ -386,3 +551,20 @@ struct UpcomingCalendarView: View {
         return formatter.string(from: date)
     }
 }
+
+#if os(iOS)
+/// A clear bar over the full-screen schedule's artwork; the system's own otherwise.
+private struct ScheduleBar: ViewModifier {
+    let isClear: Bool
+
+    func body(content: Content) -> some View {
+        if isClear {
+            content
+                .toolbarBackgroundHidden()
+                .modifier(DarkBars(isActive: true))
+        } else {
+            content
+        }
+    }
+}
+#endif

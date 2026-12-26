@@ -30,6 +30,7 @@ struct ThumbnailEpisodeRow: View {
     }
 
     @State private var isDescriptionExpanded = false
+    @Environment(\.artworkTint) private var tint
 
     private var isComplete: Bool { (progress ?? 0) >= 0.9 }
 
@@ -285,7 +286,7 @@ struct ThumbnailEpisodeRow: View {
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
                                 Rectangle().fill(Color.black.opacity(0.45))
-                                Rectangle().fill(Color.white).frame(width: geo.size.width * p)
+                                Rectangle().fill(tint?.accent ?? .white).frame(width: geo.size.width * p)
                             }
                         }
                         .frame(height: 4)
