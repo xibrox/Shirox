@@ -10,7 +10,8 @@ enum KingfisherImageCache {
     /// Configure the shared Kingfisher cache. Call once at app launch.
     static func configure() {
         let cache = ImageCache.default
-        cache.diskStorage.config.sizeLimit = 500 * 1_024 * 1_024   // 500 MB
+        // 500 MB, or 100 MB on a device that's nearly full; Kingfisher trims to it in the background.
+        cache.diskStorage.config.sizeLimit = (CacheManager.isSpaceLow ? 100 : 500) * 1_024 * 1_024
         cache.diskStorage.config.expiration = .days(7)
         // Keep original bytes on disk so `CachedAsyncImage.cachedImageData(for:)`
         // can hand decodable data to the snapshot store / provider banner.

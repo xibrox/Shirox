@@ -5,6 +5,21 @@ import XCTest
 @MainActor
 final class CacheManagerTests: XCTestCase {
 
+    /// What's cleared at launch: files from days before, never one that may be in use.
+    func testOnlyOldTemporaryFilesAreRemoved() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let old = folder.appendingPathComponent("old.tmp"), new = folder.appendingPathComponent("new.tmp")
+        try Data([1]).write(to: old)
+        try Data([1]).write(to: new)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -90_000)], ofItemAtPath: old.path)
+
+        CacheManager.removeFiles(in: folder, olderThan: Date(timeIntervalSinceNow: -86_400))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: new.path))
+    }
+
     /// Simkl's lists and catalog pages and the TVDB episode mappings were neither counted nor
     /// cleared: Clear Everything left them, and its figure didn't include them.
     func testTheSimklAndMappingCachesAreCountedAndCleared() throws {

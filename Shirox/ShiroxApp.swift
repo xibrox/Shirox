@@ -133,11 +133,12 @@ struct ShiroxApp: App {
         SecureDNS.applyAtLaunch()
         NetworkProxy.applyAtLaunch()
         KingfisherImageCache.configure()
+        CacheManager.removeOldTempFiles()
         // Before the first view is drawn, so it already has the chosen pack's icons.
         _ = IconPackStore.shared
         URLCache.shared = URLCache(
             memoryCapacity: 20 * 1_024 * 1_024,
-            diskCapacity: 150 * 1_024 * 1_024,
+            diskCapacity: (CacheManager.isSpaceLow ? 30 : 150) * 1_024 * 1_024,
             diskPath: nil
         )
         #if !os(tvOS) && !targetEnvironment(macCatalyst) || os(macOS)

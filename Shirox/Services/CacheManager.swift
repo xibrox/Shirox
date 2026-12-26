@@ -39,8 +39,8 @@ final class CacheManager: ObservableObject {
     }
     
     var tempFilesSize: Int {
-        let tempDir = FileManager.default.temporaryDirectory
-        return (try? sizeOfDirectory(at: tempDir)) ?? 0
+        guard Self.ownsTempFolder else { return 0 }
+        return (try? sizeOfDirectory(at: FileManager.default.temporaryDirectory)) ?? 0
     }
     
     var continueWatchingSize: Int {
@@ -134,11 +134,45 @@ final class CacheManager: ObservableObject {
     }
 
     func clearTempFiles() {
-        let tempDir = FileManager.default.temporaryDirectory
-        if let contents = try? FileManager.default.contentsOfDirectory(at: tempDir, includingPropertiesForKeys: nil) {
-            for file in contents {
-                try? FileManager.default.removeItem(at: file)
-            }
+        guard Self.ownsTempFolder else { return }
+        Self.removeFiles(in: FileManager.default.temporaryDirectory, olderThan: .distantFuture)
+    }
+
+    // MARK: - Saving space without being asked
+
+    /// The Mac app isn't sandboxed, so its temporary folder is the one every app of the user's
+    /// shares. macOS empties it by itself; clearing it here took other apps' files too.
+    nonisolated private static let ownsTempFolder: Bool = {
+        #if os(macOS) || targetEnvironment(macCatalyst)
+        return false
+        #else
+        return true
+        #endif
+    }()
+
+    /// True when the device is nearly full: the caches then keep far less (see `ShiroxApp.init`).
+    nonisolated static let isSpaceLow: Bool = {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        guard let free = (try? home.resourceValues(forKeys: [.volumeAvailableCapacityKey]))?.volumeAvailableCapacity
+        else { return false }
+        return free < 3_000_000_000
+    }()
+
+    /// At launch: temporary files left from days before. A day's grace keeps anything in use.
+    nonisolated static func removeOldTempFiles() {
+        guard ownsTempFolder else { return }
+        DispatchQueue.global(qos: .utility).async {
+            removeFiles(in: FileManager.default.temporaryDirectory, olderThan: Date(timeIntervalSinceNow: -86_400))
+        }
+    }
+
+    nonisolated static func removeFiles(in folder: URL, olderThan date: Date) {
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for file in files {
+            // A file whose date can't be read counts as new, and stays.
+            let changed = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            if (changed ?? Date()) < date { try? FileManager.default.removeItem(at: file) }
         }
     }
 
