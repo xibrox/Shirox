@@ -25,13 +25,7 @@ final class JellyfinPlaybackCoordinator {
 
     func play(item: JellyfinItem) async {
         do {
-            let stream: StreamResult
-            if let downloaded = await downloadedStream(for: item) {
-                stream = downloaded
-            } else {
-                stream = StreamResult(title: item.displayTitle,
-                                      url: try await JellyfinService.shared.resolveStream(itemId: item.id), headers: [:])
-            }
+            let stream = try await stream(for: item)
             let resume = item.userData?.playbackPositionTicks.map { JellyfinTicks.seconds(fromTicks: $0) }
             let imageUrl = JellyfinService.shared.imageURL(for: item, maxHeight: 720)?.absoluteString ?? ""
 
@@ -49,6 +43,8 @@ final class JellyfinPlaybackCoordinator {
                 isAiring: nil,
                 resumeFrom: (resume ?? 0) > 1 ? resume : nil,
                 detailHref: nil,
+                // As its download keeps it, so the player finds that one again.
+                episodeHref: item.id,
                 streamTitle: nil,
                 workingDetailHref: nil,
                 thumbnailUrl: nil,
@@ -63,7 +59,15 @@ final class JellyfinPlaybackCoordinator {
             PlayerPresenter.shared.presentPlayer(stream: stream, context: context, onWatchNext: onWatchNext)
         } catch {
             Logger.shared.log("[Jellyfin] play failed: \(error)", type: "Error")
+            ToastManager.shared.show(message: String(localized: "jellyfin.couldnt_reach_the_server_check"), type: .error)
         }
+    }
+
+    /// The copy on the device, or else the server's.
+    private func stream(for item: JellyfinItem) async throws -> StreamResult {
+        if let downloaded = await downloadedStream(for: item) { return downloaded }
+        return StreamResult(title: item.displayTitle,
+                            url: try await JellyfinService.shared.resolveStream(itemId: item.id), headers: [:])
     }
 
     /// The copy on the device, when it's been downloaded.
@@ -125,9 +129,8 @@ final class JellyfinPlaybackCoordinator {
         guard let idx = episodes.firstIndex(where: { $0.id == cursor.currentItemId }),
               idx + 1 < episodes.count else { return nil }
         let next = episodes[idx + 1]
-        let url = try await JellyfinService.shared.resolveStream(itemId: next.id)
+        let stream = try await stream(for: next)
         cursor.currentItemId = next.id   // commit only after the stream resolved
-        let stream = StreamResult(title: next.displayTitle, url: url, headers: [:])
         return ([stream], next.indexNumber ?? (idx + 2), next.id)
     }
 }

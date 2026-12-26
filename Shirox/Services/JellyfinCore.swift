@@ -28,6 +28,8 @@ enum JellyfinStreamDecision {
     }
 }
 
+/// The token goes in links as `ApiKey`: Jellyfin 12 refuses the older `api_key` by default, and
+/// every version from 10.8 on takes this one.
 enum JellyfinURLBuilder {
     static func imageURL(base: URL, itemId: String, type: String = "Primary",
                          tag: String?, maxHeight: Int = 480) -> URL? {
@@ -46,7 +48,7 @@ enum JellyfinURLBuilder {
         comps?.queryItems = [
             URLQueryItem(name: "static", value: "true"),
             URLQueryItem(name: "mediaSourceId", value: itemId),
-            URLQueryItem(name: "api_key", value: apiKey),
+            URLQueryItem(name: "ApiKey", value: apiKey),
             URLQueryItem(name: "deviceId", value: deviceId)
         ]
         return comps?.url
@@ -67,7 +69,7 @@ enum JellyfinURLBuilder {
                                   resolvingAgainstBaseURL: false)
         comps?.queryItems = [
             URLQueryItem(name: "mediaSourceId", value: mediaSourceId),
-            URLQueryItem(name: "api_key", value: apiKey),
+            URLQueryItem(name: "ApiKey", value: apiKey),
             URLQueryItem(name: "deviceId", value: deviceId),
             URLQueryItem(name: "videoCodec", value: "h264"),
             URLQueryItem(name: "audioCodec", value: "aac,mp3"),

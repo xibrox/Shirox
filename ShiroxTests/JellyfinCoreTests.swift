@@ -43,7 +43,7 @@ final class JellyfinCoreTests: XCTestCase {
         let s = url!.absoluteString
         XCTAssertTrue(s.hasPrefix("https://jf.example.com/Videos/ID1/stream.mp4?"))
         XCTAssertTrue(s.contains("static=true"))
-        XCTAssertTrue(s.contains("api_key=K"))
+        XCTAssertTrue(s.contains("ApiKey=K"))
         XCTAssertTrue(s.contains("deviceId=D"))
     }
 
@@ -62,7 +62,7 @@ final class JellyfinCoreTests: XCTestCase {
         XCTAssertTrue(s.hasPrefix("https://jf.example.com/Videos/ID1/master.m3u8?"))
         XCTAssertTrue(s.contains("videoCodec=h264"))
         XCTAssertTrue(s.contains("mediaSourceId=MS1"))
-        XCTAssertTrue(s.contains("api_key=K"))
+        XCTAssertTrue(s.contains("ApiKey=K"))
     }
 
     // MARK: - Stream resolution (the mkv playback bug)

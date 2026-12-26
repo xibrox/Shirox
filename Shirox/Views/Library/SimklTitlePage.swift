@@ -956,7 +956,15 @@ struct SimklTitlePage: View {
         entry = service.titleCopy(kind).first { $0.id == simklID }
     }
 
+    /// A second mark made while the first is still being sent starts from what that one saved;
+    /// both started from the same copy, and the second put the first back.
+    private func waitForLastSave() async {
+        while busy { try? await Task.sleep(nanoseconds: 50_000_000) }
+        reloadEntry()
+    }
+
     private func mark(_ ref: SimklEpisodeRef, watched marking: Bool) async {
+        await waitForLastSave()
         guard watched.contains(ref) != marking else { return }
         var newWatched = watched
         if marking { newWatched.insert(ref) } else { newWatched.remove(ref) }
@@ -966,6 +974,7 @@ struct SimklTitlePage: View {
     }
 
     private func changeSeason(_ number: Int, marking: Bool) async {
+        await waitForLastSave()
         let plan = SimklEpisodePlanner.seasonChange(number, marking: marking, watched: watched, episodes: episodes)
         guard !plan.marks.isEmpty || !plan.unmarks.isEmpty else { return }
         await save(status: SimklEpisodePlanner.statusAfterTick(current: entry?.status, marking: marking), plan: plan)

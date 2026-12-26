@@ -2002,7 +2002,10 @@ struct PlayerView: View {
         }
         if let jellyfinItemId = JellyfinPlaybackCoordinator.itemId(forStreamURL: currentStream.url)
             ?? currentContext?.jellyfinItemId {
-            JellyfinService.shared.reportStopped(itemId: jellyfinItemId, positionSeconds: currentTime)
+            // Closed before the jump to where it was stopped, or after the stream died, the clock
+            // reads 0, and the server would forget the place.
+            let position = isAwaitingResume ? currentContext?.resumeFrom ?? 0 : recoveryPosition
+            JellyfinService.shared.reportStopped(itemId: jellyfinItemId, positionSeconds: position)
         }
         #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = false
@@ -3793,10 +3796,12 @@ struct PlayerView: View {
                 isAiring: ctx.isAiring, resumeFrom: ctx.resumeFrom,
                 detailHref: ctx.detailHref, episodeHref: ctx.episodeHref, streamTitle: ctx.streamTitle,
                 workingDetailHref: ctx.workingDetailHref, thumbnailUrl: ctx.thumbnailUrl,
-                simklTitle: ctx.simklTitle
+                jellyfinItemId: ctx.jellyfinItemId, simklTitle: ctx.simklTitle
             )
         }
         saveProgress()
+        // The last episode's place isn't the new one's.
+        if episodeNumber != currentContext?.episodeNumber { lastSavedSeconds = 0 }
         // Likewise for the episode being swapped in (auto-advance, next-episode pick, sequel,
         // refetch recovery): without its own observers, a dead URL on episode 2 onwards produced
         // a black screen with no refetch and no error. The engine attaches them with every load,
@@ -3844,7 +3849,9 @@ struct PlayerView: View {
             // "Up Next N+1" placeholder if auto-next fails or is disabled. Use the pre-bump value
             // (or nil if it was bumped), so isLastEpisode relies on totalEpisodes instead.
             let nextAvailableEpisodes = preSwapAvailableEpisodes.flatMap { $0 < episodeNumber ? nil : $0 }
-            currentContext = PlayerContext(mediaTitle: ctx.mediaTitle, episodeNumber: episodeNumber, episodeTitle: nil, imageUrl: ctx.imageUrl, aniListID: ctx.aniListID, malID: ctx.malID, moduleId: ctx.moduleId, totalEpisodes: ctx.totalEpisodes, availableEpisodes: nextAvailableEpisodes, isAiring: ctx.isAiring, resumeFrom: nil, detailHref: ctx.detailHref, episodeHref: episodeHref, streamTitle: ctx.streamTitle, workingDetailHref: ctx.workingDetailHref, thumbnailUrl: nil, simklTitle: ctx.simklTitle)
+            currentContext = PlayerContext(mediaTitle: ctx.mediaTitle, episodeNumber: episodeNumber, episodeTitle: nil, imageUrl: ctx.imageUrl, aniListID: ctx.aniListID, malID: ctx.malID, moduleId: ctx.moduleId, totalEpisodes: ctx.totalEpisodes, availableEpisodes: nextAvailableEpisodes, isAiring: ctx.isAiring, resumeFrom: nil, detailHref: ctx.detailHref, episodeHref: episodeHref, streamTitle: ctx.streamTitle, workingDetailHref: ctx.workingDetailHref, thumbnailUrl: nil,
+                                           // A downloaded episode's link doesn't say which one it is on the server.
+                                           jellyfinItemId: ctx.jellyfinItemId.map { episodeHref ?? $0 }, simklTitle: ctx.simklTitle)
         }
         audioOptions = []
         hlsQualities = []
