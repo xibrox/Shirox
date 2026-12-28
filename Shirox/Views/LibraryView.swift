@@ -35,6 +35,7 @@ struct LibraryView: View {
     @State private var searchText = ""
     @AppStorage("librarySortOrder") private var sortOrderRaw: String = LibrarySortOrder.score.rawValue
     @AppStorage("librarySortAscending") private var sortAscending = false
+    @ObservedObject private var localLibrary = LocalLibraryManager.shared
     @ObservedObject private var newEpisodes = NewEpisodeTracker.shared
     @AppStorage(NewEpisodeTracker.firstKey) private var newEpisodesFirst = false
     /// Posters in a grid instead of rows.
@@ -73,6 +74,12 @@ struct LibraryView: View {
     @State private var pendingEntry: LibraryEntry?
     @State private var showProviderPicker = false
     @State private var showManageCollections = false
+    @StateObject private var collectionEditor = CollectionEditor()
+    @State private var showNewCollection = false
+    @State private var newCollectionName = ""
+    /// The title a new collection is made for, when it's made from one's menu.
+    @State private var newCollectionEntry: LibraryEntry?
+    @State private var removingEntry: LibraryEntry?
     @State private var otherEntry: LibraryEntry?
     @State private var otherMedia: Media?
     @State private var showOtherSheet = false
@@ -157,8 +164,8 @@ struct LibraryView: View {
     }
 
     private var availableGenres: [String] {
-        var seen = Set<Int>()
-        let entries = vm.entries.filter { seen.insert($0.media.id).inserted }
+        var seen = Set<String>()
+        let entries = vm.entries.filter { seen.insert($0.media.uniqueId).inserted }
         var genres = Set<String>()
         for entry in entries {
             for genre in (entry.media.genres ?? []) { genres.insert(genre) }
@@ -167,8 +174,10 @@ struct LibraryView: View {
     }
 
     private var displayedEntries: [LibraryEntry] {
-        var seen = Set<Int>()
-        var entries = vm.entries.filter { seen.insert($0.media.id).inserted }
+        var seen = Set<String>()
+        // My Library mixes AniList's and MyAnimeList's numbers, so the number alone isn't enough.
+        let searched = vm.isLocal && !searchText.isEmpty ? vm.allEntries : vm.entries
+        var entries = searched.filter { seen.insert($0.media.uniqueId).inserted }
         if !searchText.isEmpty {
             let q = searchText.lowercased()
             entries = entries.filter {
@@ -446,20 +455,28 @@ struct LibraryView: View {
     @ViewBuilder
     private var statusMenuContent: some View {
         Section("library.lists") {
+            if vm.isLocal {
+                Button { vm.selectAll() } label: {
+                    HStack {
+                        Text("common.all")
+                        if vm.showsAll { IconView("checkmark") }
+                    }
+                }
+            }
             ForEach(orderedStatuses) { status in
                 Button {
                     vm.selectStatus(status)
                 } label: {
                     HStack {
                         Text(status.displayName(for: vm.mediaType))
-                        if vm.selectedCustomList == nil && vm.selectedStatus == status {
+                        if vm.isShowing(status) {
                             IconView("checkmark")
                         }
                     }
                 }
             }
         }
-        if !vm.customListNames.isEmpty {
+        if vm.isLocal || !vm.customListNames.isEmpty {
             Section("library.custom_lists") {
                 ForEach(vm.customListNames, id: \.self) { name in
                     Button {
@@ -549,11 +566,91 @@ struct LibraryView: View {
     @ViewBuilder
     private var filterCapsuleRow: some View {
         HStack {
-            statusFilterMenu()
-            Spacer()
+            if vm.isLocal {
+                localListRow()
+            } else {
+                statusFilterMenu()
+                Spacer()
+            }
             if !availableGenres.isEmpty {
                 genreFilterMenu()
             }
+        }
+    }
+
+    /// The list on screen, for the wall's title and the empty state.
+    private var listName: String {
+        // A search in My Library goes through all of it.
+        if vm.showsAll || (vm.isLocal && !searchText.isEmpty) { return String(localized: "common.my_library") }
+        return vm.selectedCustomList ?? vm.selectedStatus.displayName(for: vm.mediaType)
+    }
+
+    /// My Library's lists side by side: everything, the statuses, the collections and a new one.
+    private func localListRow(margin: CGFloat = 0) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    LibraryListPill(title: String(localized: "common.all"), isSelected: vm.showsAll) { vm.selectAll() }
+                        .id(Self.allPill)
+                    ForEach(orderedStatuses) { status in
+                        LibraryListPill(title: status.displayName(for: vm.mediaType), isSelected: vm.isShowing(status)) {
+                            vm.selectStatus(status)
+                        }
+                        .id(status.rawValue)
+                    }
+                    ForEach(localLibrary.collections) { collection in
+                        LibraryListPill(title: collection.name, isSelected: vm.selectedCustomList == collection.name) {
+                            vm.selectCustomList(collection.name)
+                        }
+                        .id(Self.pillID(collection.name))
+                        .contextMenu {
+                            Button { collectionEditor.beginRename(collection) } label: {
+                                Label("library.rename", icon: "pencil")
+                            }
+                            Button(role: .destructive) { collectionEditor.requestDelete(collection) } label: {
+                                Label("common.delete", icon: "trash")
+                            }
+                        }
+                    }
+                    Button { startNewCollection(for: nil) } label: {
+                        IconView("plus")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(width: 36, height: 34)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("library.new_collection")
+                }
+                .padding(.horizontal, margin)
+            }
+            .onAppear { proxy.scrollTo(shownPill, anchor: .center) }
+            .onChangeOf(shownPill) { pill in withAnimation { proxy.scrollTo(pill, anchor: .center) } }
+        }
+    }
+
+    private var shownPill: String {
+        if vm.showsAll { return Self.allPill }
+        return vm.selectedCustomList.map(Self.pillID) ?? vm.selectedStatus.rawValue
+    }
+
+    private static let allPill = "all"
+    /// A collection may be named like a status.
+    private static func pillID(_ collection: String) -> String { "collection-\(collection)" }
+
+    private func startNewCollection(for entry: LibraryEntry?) {
+        newCollectionName = ""
+        newCollectionEntry = entry
+        showNewCollection = true
+    }
+
+    private func createCollection() {
+        let name = newCollectionName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let collection = localLibrary.createCollection(name: name)
+        if let entry = newCollectionEntry {
+            localLibrary.setMembership(uniqueId: entry.media.uniqueId, media: entry.media,
+                                       inCollection: collection.id, member: true)
         }
     }
 
@@ -691,7 +788,6 @@ struct LibraryView: View {
         if !searchText.isEmpty {
             return String(localized: "library.no_matching \(noun) \(searchText)")
         }
-        let listName = vm.selectedCustomList ?? vm.selectedStatus.displayName(for: vm.mediaType)
         if vm.isLocal {
             return String(localized: "library.add_to_from_any_titles \(noun) \(listName)")
         }
@@ -718,6 +814,9 @@ struct LibraryView: View {
                 navigableRow(entry)
             }
         }
+        .contextMenu {
+            if vm.isLocal { entryMenu(entry) } else { FullTitleMenuItems(entry.media.title.displayTitle) }
+        }
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
         .listRowBackground(Color.clear)
         #if !os(tvOS)
@@ -739,6 +838,18 @@ struct LibraryView: View {
             guard entry.status != .completed else { return nil }
             return (String(localized: "detail.watched"), "checkmark.circle.fill", {
                 await vm.update(entry: entry, status: .completed, progress: entry.progress, score: entry.score)
+            })
+        }
+        if vm.isLocal {
+            guard entry.status != .completed else { return nil }
+            return (entry.media.isManga ? "+1 CH" : "+1 EP", "plus.circle.fill", {
+                // Starts a planned title and finishes one at its last episode, as watching it does.
+                let next = LocalLibraryManager.mergedTracking(
+                    existingProgress: entry.progress, existingStatus: entry.status,
+                    watchedEpisode: entry.progress + 1, totalEpisodes: entry.media.episodes,
+                    isAiring: entry.media.status == "RELEASING")
+                await vm.update(entry: entry, status: next.status, progress: next.progress,
+                                score: entry.displayScore(in: scoreFormat))
             })
         }
         if entry.media.simklTitleKind == .tv {
@@ -926,7 +1037,7 @@ struct LibraryView: View {
         if gridLayout {
             gridRows
         } else {
-            ForEach(displayedEntries, id: \.media.id) { entry in
+            ForEach(displayedEntries, id: \.media.uniqueId) { entry in
                 entryRow(entry)
             }
         }
@@ -963,7 +1074,7 @@ struct LibraryView: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top),
                                              count: gridColumns),
                               spacing: 18) {
-                        ForEach(displayedEntries, id: \.media.id) { entry in
+                        ForEach(displayedEntries, id: \.media.uniqueId) { entry in
                             gridCard(entry)
                         }
                     }
@@ -1024,9 +1135,9 @@ struct LibraryView: View {
         let lines = stride(from: 0, to: entries.count, by: columns).map {
             Array(entries[$0..<min($0 + columns, entries.count)])
         }
-        return ForEach(lines, id: \.first?.media.id) { line in
+        return ForEach(lines, id: \.first?.media.uniqueId) { line in
             HStack(alignment: .top, spacing: 12) {
-                ForEach(line, id: \.media.id) { entry in
+                ForEach(line, id: \.media.uniqueId) { entry in
                     LibraryGridCard(entry: entry, scoreFormat: scoreFormat)
                         .zoomSource(entry.id, in: sheetZoom)
                         .contentShape(Rectangle())
@@ -1060,7 +1171,7 @@ struct LibraryView: View {
                     if showsLibraryList {
                         // One title fills the screen, on under the tab bar.
                         let covered = displayedEntries.count == 1 && simklSearchRequest == nil ? geo.safeAreaInsets.bottom : 0
-                        PosterWall(items: displayedEntries, id: \.media.id, width: geo.size.width,
+                        PosterWall(items: displayedEntries, id: \.media.uniqueId, width: geo.size.width,
                                    fillHeight: geo.safeAreaInsets.top + geo.size.height + covered) { entry, size, isLead in
                             wallTile(entry, size: size, isLead: isLead, coveredHeight: covered)
                         }
@@ -1084,7 +1195,7 @@ struct LibraryView: View {
             .gooeyRefreshable { await refreshLibrary() }
             .ignoresSafeArea()
             // Another list, or a search's results, starts from its top.
-            .id("\(vm.source)-\(vm.mediaType)-\(vm.selectedCustomList ?? vm.selectedStatus.rawValue)-\(searchText.isEmpty)")
+            .id("\(vm.source)-\(vm.mediaType)-\(listName)-\(searchText.isEmpty)")
             .overlay(alignment: .top) { wallHeader(topInset: geo.safeAreaInsets.top) }
         }
         .background(ArtworkGround(imageURL: showsLibraryList ? displayedEntries.last?.media.coverImage.thumb ?? "" : ""))
@@ -1094,7 +1205,7 @@ struct LibraryView: View {
 
     /// Under the bar's list name and buttons: the kinds as words, or the search field.
     private func wallHeader(topInset: CGFloat) -> some View {
-        Group {
+        VStack(spacing: 4) {
             if isSearchingWall {
                 WallSearchField(prompt: "library.search_library", text: $searchText)
             } else {
@@ -1113,6 +1224,11 @@ struct LibraryView: View {
                     }
                     Spacer(minLength: 0)
                 }
+            }
+            // A search looks through all of them.
+            if vm.isLocal, !isSearchingWall {
+                localListRow(margin: FullScreenMetrics.margin)
+                    .padding(.horizontal, -FullScreenMetrics.margin)
             }
         }
         .padding(.horizontal, FullScreenMetrics.margin)
@@ -1156,7 +1272,7 @@ struct LibraryView: View {
     private var wallListMenu: some View {
         Menu { statusMenuContent } label: {
             HStack(spacing: 6) {
-                Text(vm.selectedCustomList ?? vm.selectedStatus.displayName(for: vm.mediaType))
+                Text(listName)
                     .font(.system(size: 26, weight: .heavy))
                     .tracking(-0.6)
                     .lineLimit(1)
@@ -1220,6 +1336,41 @@ struct LibraryView: View {
         Button { editEntry(entry) } label: { Label("library.edit", icon: "pencil") }
         if let quick = quickProgress(entry) {
             Button { Task { await quick.run() } } label: { Label(quick.title, icon: quick.icon) }
+        }
+        if vm.isLocal { localEntryMenu(entry) }
+    }
+
+    @ViewBuilder
+    private func localEntryMenu(_ entry: LibraryEntry) -> some View {
+        Menu {
+            ForEach(orderedStatuses.filter { $0 != entry.status }) { status in
+                Button(status.displayName(for: vm.mediaType)) {
+                    Task {
+                        // Completed fills in the episodes, as it does on the edit page.
+                        let progress = status == .completed ? entry.media.episodes ?? entry.progress : entry.progress
+                        await vm.update(entry: entry, status: status, progress: progress,
+                                        score: entry.displayScore(in: scoreFormat))
+                    }
+                }
+            }
+        } label: { Label("library.move_to", icon: "tray") }
+        Menu {
+            ForEach(localLibrary.collections) { collection in
+                let isMember = collection.mediaUniqueIds.contains(entry.media.uniqueId)
+                Button {
+                    localLibrary.setMembership(uniqueId: entry.media.uniqueId, media: entry.media,
+                                               inCollection: collection.id, member: !isMember)
+                } label: {
+                    HStack {
+                        Text(collection.name)
+                        if isMember { IconView("checkmark") }
+                    }
+                }
+            }
+            Button { startNewCollection(for: entry) } label: { Label("library.new_collection", icon: "plus") }
+        } label: { Label("library.add_to_collection", icon: "folder") }
+        Button(role: .destructive) { removingEntry = entry } label: {
+            Label("library.remove_from_library", icon: "bookmark.slash")
         }
     }
 
@@ -1547,6 +1698,48 @@ struct LibraryView: View {
             ManageCollectionsView()
                 .zoomingOut(of: "sort", in: sheetZoom, fromToolbar: true)
         }
+        .collectionEditorAlerts(collectionEditor)
+        .alert("library.new_collection", isPresented: $showNewCollection) {
+            TextField("common.name", text: $newCollectionName)
+            Button("library.create") { createCollection() }
+            Button("common.cancel", role: .cancel) {}
+        }
+        .alert("library.remove_from_library", isPresented: Binding(
+            get: { removingEntry != nil },
+            set: { if !$0 { removingEntry = nil } }
+        ), presenting: removingEntry) { entry in
+            Button("common.remove", role: .destructive) { Task { await vm.delete(entry: entry) } }
+            Button("common.cancel", role: .cancel) {}
+        } message: { entry in
+            Text("library.this_will_remove_from_your \(entry.media.title.displayTitle)")
+        }
+    }
+}
+
+/// One of My Library's lists, in the row of them.
+private struct LibraryListPill: View {
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 14)
+                .frame(height: 34)
+                .foregroundStyle(isSelected ? (colorScheme == .dark ? Color.black : .white) : .primary)
+                .background {
+                    // The material keeps the name readable over the wall's artwork.
+                    if isSelected { Capsule().fill(Color.primary) } else { Capsule().fill(.ultraThinMaterial) }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -1853,7 +2046,6 @@ private struct LibraryRowView: View {
             }
             .buttonStyle(.plain)
         }
-        .fullTitleContextMenu(entry.media.title.displayTitle)
     }
 
     private var progressLabel: String {

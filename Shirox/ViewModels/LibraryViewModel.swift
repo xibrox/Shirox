@@ -12,6 +12,8 @@ final class LibraryViewModel: ObservableObject {
     @Published var error: String?
     @Published var selectedStatus: MediaListStatus = .current
     @Published var selectedCustomList: String?
+    /// Everything in My Library, whatever its status. The accounts' lists don't have it.
+    @Published private(set) var showsAll = false
     @Published var mediaType: MediaKind = .anime
 
     @Published var source: LibrarySource = .provider(.anilist)
@@ -29,7 +31,8 @@ final class LibraryViewModel: ObservableObject {
     /// Sorted unique custom list names from the full library
     @Published var customListNames: [String] = []
 
-    private var allEntries: [LibraryEntry] = []
+    /// Every list's entries; My Library's search looks through them.
+    private(set) var allEntries: [LibraryEntry] = []
 
     /// One cached snapshot per (source, media-type) so switching back is instant instead of
     /// re-hitting the network every toggle. A background silent refresh keeps hits fresh.
@@ -125,6 +128,8 @@ final class LibraryViewModel: ObservableObject {
 
         LocalLibraryManager.shared.$collections
             .dropFirst()
+            // It publishes before the property changes, and the sink reads the property.
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self, self.isLocal else { return }
                 self.customListNames = LocalLibraryManager.shared.collections.map(\.name).sorted()
@@ -186,12 +191,25 @@ final class LibraryViewModel: ObservableObject {
     func selectStatus(_ status: MediaListStatus) {
         selectedStatus = status
         selectedCustomList = nil
+        showsAll = false
         rememberList()
         applyFilter()
     }
 
+    func selectAll() {
+        selectedCustomList = nil
+        showsAll = true
+        rememberList()
+        applyFilter()
+    }
+
+    func isShowing(_ status: MediaListStatus) -> Bool {
+        !showsAll && selectedCustomList == nil && selectedStatus == status
+    }
+
     func selectCustomList(_ name: String?) {
         selectedCustomList = name
+        showsAll = false
         rememberList()
         applyFilter()
     }
@@ -202,10 +220,13 @@ final class LibraryViewModel: ObservableObject {
                                                  source: source, kind: mediaType)
         selectedStatus = place?.status ?? LibrarySource.defaultStatus(for: mediaType)
         selectedCustomList = place?.customList
+        // A new save lands in Planning, so My Library opens on everything until a list is picked.
+        showsAll = isLocal && (place.map { $0.all == true } ?? true)
     }
 
     private func rememberList() {
-        LibraryListMemory.save(LibraryListMemory.Place(status: selectedStatus, customList: selectedCustomList),
+        LibraryListMemory.save(LibraryListMemory.Place(status: selectedStatus, customList: selectedCustomList,
+                                                       all: showsAll ? true : nil),
                                for: source, mediaType)
     }
 
@@ -213,6 +234,7 @@ final class LibraryViewModel: ObservableObject {
     private func dropMissingCustomList() {
         guard let list = selectedCustomList, !customListNames.contains(list) else { return }
         selectedCustomList = nil
+        showsAll = isLocal
         rememberList()
     }
 
@@ -389,8 +411,10 @@ final class LibraryViewModel: ObservableObject {
                 // Pull to refresh and Retry are the only times the Simkl list asks Simkl whether
                 // anything changed; every other load shows its cached copy.
                 result = try await SimklLibraryDataSource(kind: key.mediaType).checkForChanges()
+            } else if key.source == .local {
+                result = LocalLibraryManager.shared.entries.filter { !$0.media.isManga }
             } else {
-                result = try await dataSource.fetchLibrary()   // local, or Simkl's cached list
+                result = try await dataSource.fetchLibrary()   // Simkl's cached list
             }
             // A newer selection superseded this request while the network was in flight —
             // drop the stale result so the list never disagrees with the selected pill.
@@ -496,6 +520,8 @@ final class LibraryViewModel: ObservableObject {
             } else {
                 entries = allEntries.filter { $0.customListName == listName }
             }
+        } else if showsAll {
+            entries = allEntries
         } else {
             entries = allEntries.filter { $0.status == selectedStatus && $0.customListName == nil }
         }

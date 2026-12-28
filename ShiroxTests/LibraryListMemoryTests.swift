@@ -45,4 +45,11 @@ final class LibraryListMemoryTests: XCTestCase {
                        Place(status: .repeating))
         XCTAssertNil(LibraryListMemory.restorable(nil, source: .local, kind: .anime))
     }
+
+    func testAllIsRememberedAndPlacesFromBeforeItStillLoad() throws {
+        LibraryListMemory.save(Place(status: .current, all: true), for: .local, .anime, in: defaults)
+        XCTAssertEqual(LibraryListMemory.load(for: .local, .anime, in: defaults)?.all, true)
+        let old = try JSONDecoder().decode(Place.self, from: Data(#"{"status":"PAUSED"}"#.utf8))
+        XCTAssertEqual(old, Place(status: .paused))
+    }
 }

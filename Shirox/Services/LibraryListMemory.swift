@@ -6,6 +6,8 @@ enum LibraryListMemory {
     struct Place: Codable, Equatable {
         var status: MediaListStatus
         var customList: String?
+        /// My Library's list of everything. Optional, as places saved before it have none.
+        var all: Bool?
     }
 
     static let defaultsKey = "libraryLastLists"

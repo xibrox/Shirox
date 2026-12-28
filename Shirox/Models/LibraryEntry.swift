@@ -139,12 +139,11 @@ struct LibraryEntry: Identifiable, Codable, Sendable {
     /// nil for AniList/MAL-matched entries — existing persisted JSON decodes unchanged.
     var localSource: LocalSource?
     /// Hidden from your public AniList profile and activity feed. AniList-only; MyAnimeList has
-    /// no equivalent, so it stays false there. Defaulted so existing persisted JSON still decodes.
+    /// no equivalent, so it stays false there. JSON without it decodes too: see `init(from:)`.
     var isPrivate: Bool = false
     /// Your private note on this entry. AniList-only for now: MyAnimeList stores the same thing
     /// as `comments`, but reading it back needs its list `fields` parameter extended, which is
-    /// not worth risking the whole library fetch on untested. Defaulted so existing persisted
-    /// JSON still decodes.
+    /// not worth risking the whole library fetch on untested. Optional, so JSON without it still decodes.
     var notes: String?
     /// Simkl TV shows only: the episodes watched, by season. Optional, so saved JSON without it
     /// still decodes.
@@ -162,6 +161,29 @@ struct LibraryEntry: Identifiable, Codable, Sendable {
     /// and none on a finished or planned one, where it would be full or empty anyway.
     var showsProgressBar: Bool {
         progress > 0 && status != .completed && status != .planning
+    }
+}
+
+// In an extension, so the struct keeps its memberwise initializer.
+// swiftlint:disable:next no_grouping_extension
+extension LibraryEntry {
+    /// Written out for `isPrivate`: a default value doesn't make a missing key all right, so
+    /// libraries and backups saved before it existed couldn't be read at all.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(Int.self, forKey: .id)
+        media = try values.decode(Media.self, forKey: .media)
+        status = try values.decode(MediaListStatus.self, forKey: .status)
+        progress = try values.decode(Int.self, forKey: .progress)
+        score = try values.decode(Double.self, forKey: .score)
+        updatedAt = try values.decodeIfPresent(Int.self, forKey: .updatedAt)
+        customListName = try values.decodeIfPresent(String.self, forKey: .customListName)
+        timesRewatched = try values.decodeIfPresent(Int.self, forKey: .timesRewatched)
+        scoreCanonical = try values.decodeIfPresent(Double.self, forKey: .scoreCanonical)
+        localSource = try values.decodeIfPresent(LocalSource.self, forKey: .localSource)
+        isPrivate = try values.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
+        notes = try values.decodeIfPresent(String.self, forKey: .notes)
+        watchedEpisodes = try values.decodeIfPresent([SimklSeasonWatch].self, forKey: .watchedEpisodes)
     }
 }
 

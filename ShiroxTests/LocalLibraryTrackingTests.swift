@@ -283,4 +283,38 @@ final class LocalLibraryTrackingTests: XCTestCase {
             in: cols, renaming: cols[0].id, to: "favorites")
         XCTAssertEqual(resolved, "favorites")
     }
+
+    // MARK: - Reading the file
+
+    /// One title that can't be read leaves the others in place, and says something was left out.
+    func testUnreadableTitleDoesNotEmptyTheLibrary() throws {
+        let media = Media.local(source: LocalSource(kind: .module, moduleId: "m", detailHref: "/a", localImportName: nil),
+                                title: "A", imageUrl: nil, episodes: 12)
+        let entry = LibraryEntry(id: 1, media: media, status: .current, progress: 3, score: 0, updatedAt: nil,
+                                 customListName: nil, timesRewatched: nil)
+        let good = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(entry)) as? [String: Any])
+        var bad = good
+        bad["status"] = "FROM_A_NEWER_VERSION"
+        let collection = try JSONSerialization.jsonObject(with: JSONEncoder().encode(LocalCollection(name: "C")))
+
+        let mixed = LocalLibraryManager.read(try JSONSerialization.data(
+            withJSONObject: ["entries": [bad, good], "collections": [collection]]))
+        XCTAssertEqual(mixed.entries.map(\.progress), [3])
+        XCTAssertEqual(mixed.collections.map(\.name), ["C"])
+        XCTAssertFalse(mixed.isWhole)
+
+        // Saved before entries could be private.
+        var old = good
+        old["isPrivate"] = nil
+        old["notes"] = "kept"
+        let entries = LocalLibraryManager.read(try JSONSerialization.data(
+            withJSONObject: ["entries": [old], "collections": []])).entries
+        XCTAssertEqual(entries.map(\.isPrivate), [false])
+        XCTAssertEqual(entries.first?.notes, "kept")
+
+        let whole = LocalLibraryManager.read(try JSONSerialization.data(
+            withJSONObject: ["entries": [good], "collections": [collection]]))
+        XCTAssertTrue(whole.isWhole)
+        XCTAssertFalse(LocalLibraryManager.read(Data("cut off".utf8)).isWhole)
+    }
 }

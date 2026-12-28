@@ -20,6 +20,9 @@ import Foundation
         var collections: [LocalCollection]
     }
 
+    /// The file on disk holds something that couldn't be read, so it's copied before it's replaced.
+    private var fileHoldsUnread = false
+
     private init() { load() }
 
     // MARK: - Queries
@@ -357,9 +360,40 @@ import Foundation
         return dir.appendingPathComponent(Keys.fileName)
     }
 
+    /// What a library file holds, without the titles and collections that can't be read: one of
+    /// them used to empty the whole library. `isWhole` is false when anything was left out.
+    nonisolated static func read(_ data: Data)
+        -> (entries: [LibraryEntry], collections: [LocalCollection], isWhole: Bool) {
+        struct Readable<T: Decodable>: Decodable {
+            let value: T?
+            init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+        }
+        struct File: Decodable {
+            var entries: [Readable<LibraryEntry>]
+            var collections: [Readable<LocalCollection>]
+        }
+        guard let file = try? JSONDecoder().decode(File.self, from: data) else { return ([], [], false) }
+        let entries = file.entries.compactMap(\.value)
+        let collections = file.collections.compactMap(\.value)
+        return (entries, collections,
+                entries.count == file.entries.count && collections.count == file.collections.count)
+    }
+
     private func persist() {
         let store = Store(entries: entries, collections: collections)
         do {
+            if fileHoldsUnread {
+                let copy = Self.fileURL.deletingLastPathComponent()
+                    .appendingPathComponent("local_library-unread-\(Int(Date().timeIntervalSince1970)).json")
+                do {
+                    try FileManager.default.copyItem(at: Self.fileURL, to: copy)
+                } catch {
+                    // Not saving this change loses less than writing over the only copy.
+                    Logger.shared.log("[LocalLibrary] couldn't copy the unread library: \(error)", type: "Error")
+                    return
+                }
+                fileHoldsUnread = false
+            }
             let data = try JSONEncoder().encode(store)
             try data.write(to: Self.fileURL, options: .atomic)
         } catch {
@@ -385,10 +419,16 @@ import Foundation
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: Self.fileURL),
-              let store = try? JSONDecoder().decode(Store.self, from: data) else { return }
+        fileHoldsUnread = false
+        guard FileManager.default.fileExists(atPath: Self.fileURL.path) else { return }
+        guard let data = try? Data(contentsOf: Self.fileURL) else {
+            fileHoldsUnread = true
+            return
+        }
+        let store = Self.read(data)
         entries = store.entries
         collections = store.collections
+        fileHoldsUnread = !store.isWhole
         migrateScoreCanonicalIfNeeded()
         stripImportPrefixesIfNeeded()
     }
