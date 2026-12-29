@@ -1370,8 +1370,8 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         let episode = "E" + (episodeNumber < 10 && episodeNumber >= 0 ? "0" : "") + String(episodeNumber)
         let title = sanitizedFileName(mediaTitle)
         var stem = title.isEmpty ? episode : "\(title) - \(episode)"
-        if let name = episodeTitle.map(sanitizedFileName), isRealEpisodeTitle(name, mediaTitle: title) {
-            stem += " - " + String(name.prefix(60)).trimmingCharacters(in: .whitespaces)
+        if let name = episodeTitle.map({ sanitizedFileName($0) }), isRealEpisodeTitle(name, mediaTitle: title) {
+            stem += " - " + sanitizedFileName(String(name.prefix(60)), maxBytes: 60)
         }
         return stem
     }
@@ -1387,7 +1387,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
     /// when the source isn't known.
     nonisolated static func folderName(mediaTitle: String, sourceName: String?) -> String {
         let title = sanitizedFileName(mediaTitle)
-        let source = sourceName.map(sanitizedFileName) ?? ""
+        let source = sourceName.map { sanitizedFileName($0) } ?? ""
         var name = title.isEmpty ? (source.isEmpty ? "Unknown" : source) : (source.isEmpty ? title : "\(title) - \(source)")
         // The snapshot store's folder sits beside the shows' folders.
         if name.caseInsensitiveCompare("Snapshots") == .orderedSame { name += " (Show)" }
@@ -1400,13 +1400,17 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         return Self.folderName(mediaTitle: item.mediaTitle, sourceName: source)
     }
 
-    /// `text` with what a file name can't hold taken out, and kept to a sensible length.
-    nonisolated static func sanitizedFileName(_ text: String) -> String {
+    /// `text` with what a file name can't hold taken out, and kept to a sensible length. The file
+    /// system counts bytes, not characters: a name is 255 at most, and Japanese or Thai take three
+    /// each, so a part gets `maxBytes` to leave room for the rest of its name.
+    nonisolated static func sanitizedFileName(_ text: String, maxBytes: Int = 120) -> String {
         let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters).union(.newlines)
         let cleaned = text.unicodeScalars.map { forbidden.contains($0) ? " " : String($0) }.joined()
             .split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
             .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-        return String(cleaned.prefix(100)).trimmingCharacters(in: .whitespaces)
+        var name = String(cleaned.prefix(100))
+        while name.utf8.count > maxBytes { name.removeLast() }
+        return name.trimmingCharacters(in: .whitespaces)
     }
 
     /// The extension a direct download is saved with: the URL's when it names a video format,
@@ -1559,7 +1563,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         }
         for (index, track) in (items[idx].subtitleTracks ?? []).enumerated() {
             guard let path = track.relativePath else { continue }
-            let title = Self.sanitizedFileName(track.title)
+            let title = Self.sanitizedFileName(track.title, maxBytes: 50)
             items[idx].subtitleTracks?[index].relativePath = rename(path, label: title.isEmpty ? "\(index + 1)" : title)
         }
     }
