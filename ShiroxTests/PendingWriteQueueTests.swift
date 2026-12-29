@@ -6,8 +6,10 @@ final class FakePendingWriteSink: PendingWriteSink {
     enum Behavior { case succeed, transientFail, permanentFail }
     var behavior: Behavior = .succeed
     private(set) var performed: [PendingWrite] = []
+    var whilePerforming: (() -> Void)?
     func perform(_ write: PendingWrite) async throws {
         performed.append(write)
+        whilePerforming?()
         switch behavior {
         case .succeed: return
         case .transientFail: throw URLError(.notConnectedToInternet)
@@ -121,5 +123,18 @@ final class PendingWriteQueueTests: XCTestCase {
         q.enqueue(update(.anilist, 1, progress: 1))
         for _ in 0..<3 { await q.flush() }
         XCTAssertTrue(q.pending.isEmpty)   // dropped once attempts reached the cap
+    }
+
+    /// Signing out, switching profile or editing the same title can happen while a flush waits
+    /// on the network. Writes no longer queued must not be sent from the flush's snapshot.
+    func testFlushSkipsWritesRemovedWhileItWasSending() async {
+        let sink = FakePendingWriteSink()
+        let q = makeQueue(tempDir(), sink: sink)
+        q.enqueue(update(.anilist, 1, progress: 1))
+        q.enqueue(update(.anilist, 2, progress: 1))
+        sink.whilePerforming = { q.discardWrites(for: .anilist) }
+        await q.flush()
+        XCTAssertEqual(sink.performed.map(\.mediaId), [1])
+        XCTAssertTrue(q.pending.isEmpty)
     }
 }

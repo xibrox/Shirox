@@ -20,6 +20,9 @@ final class SimklWriteQueue {
     /// dies is sent again next launch rather than lost.
     private var inFlight: [SimklWrite] = []
     private var draining: Task<Void, Never>?
+    /// Goes up when the queue is replaced or emptied, so a drain that began before knows its
+    /// batches are no longer this queue's to send or keep.
+    private var generation = 0
     private let send: Send
     private let sleep: Sleep
     private let minInterval: TimeInterval
@@ -59,6 +62,7 @@ final class SimklWriteQueue {
 
     /// After a profile switch: what the new profile saved, and nothing of the last one's.
     func reloadForProfileSwitch() {
+        generation += 1
         inFlight = []
         pending = []
         if let storeURL, let data = try? Data(contentsOf: storeURL),
@@ -75,6 +79,8 @@ final class SimklWriteQueue {
     /// Forgets every queued write. Only for writes that belong to a Simkl account that is no
     /// longer the one signed in — never on sign-out, which keeps them for the next sign-in.
     func discardAll() {
+        generation += 1
+        inFlight = []
         pending = []
         persist()
     }
@@ -111,14 +117,17 @@ final class SimklWriteQueue {
         let batches = SimklPayloadBuilder.batches(pending)
         inFlight = pending
         pending = []
+        let startedAt = generation
 
         for (index, batch) in batches.enumerated() {
             if index > 0 { await sleep(minInterval) }
+            guard generation == startedAt else { return }
             do {
                 let body = SimklPayloadBuilder.historyBody(items: batch)
                 logOutgoing(body)
                 tally(try await send(body))
             } catch {
+                guard generation == startedAt else { return }
                 Logger.shared.log("[Simkl] Write batch failed, keeping it queued: \(error)", type: "Error")
                 pending = batch + batches[(index + 1)...].flatMap { $0 } + pending
                 inFlight = []

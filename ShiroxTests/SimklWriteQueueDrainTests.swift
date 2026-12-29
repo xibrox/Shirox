@@ -138,4 +138,46 @@ final class SimklWriteQueueDrainTests: XCTestCase {
         let decoded = try JSONDecoder().decode(SimklWrite.self, from: JSONEncoder().encode(original))
         XCTAssertEqual(decoded, original)
     }
+
+    /// Signing in as another account discards the queue. A drain already under way holds its own
+    /// copy of the batches, which must neither be sent on nor put back.
+    func testDiscardMidDrainStopsTheRemainingBatches() async {
+        let gate = Gate()
+        let queue = SimklWriteQueue(minInterval: 0, storeURL: storeURL,
+                                    send: { _ in await gate.pass(); return Data("{}".utf8) },
+                                    sleep: { _ in })
+        (1...51).forEach { queue.enqueue(write($0)) }    // two batches
+        let flush = Task { await queue.flush() }
+        await waitUntil { gate.waiting == 1 }
+
+        queue.discardAll()
+        gate.openOne()
+        await waitUntil { gate.calls == 2 }              // the unfixed drain sends batch two
+        gate.openOne()
+        await flush.value
+
+        XCTAssertEqual(gate.calls, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: storeURL.path))
+    }
+
+    /// A batch that fails after a profile switch belongs to the profile that was left, and must
+    /// not land in the new profile's queue.
+    func testFailureAfterProfileSwitchDoesNotCrossProfiles() async {
+        let gate = Gate()
+        let queue = SimklWriteQueue(storeURL: storeURL, send: { _ in
+            await gate.pass()
+            throw URLError(.notConnectedToInternet)
+        }, sleep: { _ in })
+        queue.enqueue(write(1))
+        let flush = Task { await queue.flush() }
+        await waitUntil { gate.waiting == 1 }
+
+        try? FileManager.default.removeItem(at: storeURL)   // the swap moves the old file away
+        queue.reloadForProfileSwitch()
+        gate.openOne()
+        await flush.value
+
+        XCTAssertEqual(queue.pendingCount, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: storeURL.path))
+    }
 }
