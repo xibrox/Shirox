@@ -32,7 +32,7 @@
           "date": "2026-12-29",
           "localizedDescription": "Swipe between tabs: in the full-screen design, Home, the Library, Downloads and Upcoming move to the next list with a swipe that follows your finger. It needs iOS 17 or later; before that you tap the tabs.\n\nPlayer: Picture in Picture no longer freezes on episodes with styled subtitles, and shows the subtitles. The picture can be stretched to fill the screen, and mute has its own button. Subtitles that need their own headers from a module now load.\n\niPad and Mac: the iPhone's new player and reader are here too. They are on by default, and you can go back in Settings > Player and Settings > Reader.\n\niCloud: downloaded episodes and chapters no longer take up space in your iCloud backup. After restoring a device you download them again.\n\nAlso: the order you pick for episodes and chapters is remembered, and shirox:// and sora:// links open the app and add a module.",
           "downloadURL": "https://github.com/xibrox/Shirox/releases/download/latest/Shirox.ipa",
-          "size": 28583255,
+          "size": 28634192,
           "minOSVersion": "15.0"
         },
         {
