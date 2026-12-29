@@ -55,6 +55,9 @@ final class FullScreenHomeTests: XCTestCase {
         XCTAssertEqual(Wall.leadHeight(count: 1, width: 400, gap: 2, fillHeight: 850), 850)
         XCTAssertEqual(Wall.leadHeight(count: 2, width: 400, gap: 2, fillHeight: 850), 850 - 248 - 2, accuracy: 0.001)
         XCTAssertEqual(Wall.leadHeight(count: 9, width: 400, gap: 2, fillHeight: 850), 448, accuracy: 0.001)
+        // Five columns on an iPad: a started row counts as a whole one.
+        XCTAssertEqual(Wall.leadHeight(count: 3, width: 1_008, gap: 2, fillHeight: 1_000, columns: 5), 1_000 - 200 * 1.36 - 2, accuracy: 0.001)
+        XCTAssertEqual(Wall.leadHeight(count: 40, width: 1_008, gap: 2, fillHeight: 1_000, columns: 5), 1_008 * 0.45, accuracy: 0.001)
     }
 }
 #endif

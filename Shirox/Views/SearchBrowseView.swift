@@ -33,6 +33,7 @@ final class SearchBrowseViewModel: ObservableObject {
         reachedEnd = false
         results = []
         errorMessage = nil
+        isLoading = true
         loadTask = Task { await load() }
     }
 
@@ -41,13 +42,14 @@ final class SearchBrowseViewModel: ObservableObject {
         guard !isLoading, !reachedEnd,
               let index = results.firstIndex(where: { $0.id == currentItem.id }),
               index >= results.count - 6 else { return }
+        isLoading = true
         loadTask = Task { await load() }
     }
 
+    /// The callers set `isLoading`. A load that a newer one replaced leaves it alone: turning it off
+    /// under the newer one showed "nothing came back" while the titles were on their way.
     private func load() async {
-        guard !isLoading else { return }
-        isLoading = true
-        defer { isLoading = false }
+        defer { if !Task.isCancelled { isLoading = false } }
         do {
             let manager = ProviderManager.shared
             guard manager.primary != nil else {
@@ -148,33 +150,19 @@ struct SearchBrowseView: View {
 
     private var filters: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("search.browse")
-                    .font(.title3.weight(.bold))
-                Spacer()
-                Menu {
-                    Picker("search.sort", selection: Binding(
-                        get: { vm.sort },
-                        set: { vm.sort = $0; vm.reload() }
-                    )) {
-                        ForEach(DiscoverSort.allCases) { option in
-                            Text(option.title).tag(option)
-                        }
+            Group {
+                if isFullScreen {
+                    WallListMenu(name: vm.sort.title) { sortPicker }
+                } else {
+                    HStack {
+                        Text("search.browse")
+                            .font(.title3.weight(.bold))
+                        Spacer()
+                        sortMenu
                     }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(vm.sort.title)
-                            .font(.subheadline.weight(.semibold))
-                        IconView("chevron.down")
-                            .font(.caption2.weight(.bold))
-                    }
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.secondary.opacity(0.12), in: Capsule())
                 }
             }
-            .padding(.horizontal, 16)
+            .cardGridMargin()
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -183,8 +171,37 @@ struct SearchBrowseView: View {
                         genreChip(title: name, value: name)
                     }
                 }
-                .padding(.horizontal, 16)
+                .cardGridMargin()
             }
+        }
+    }
+
+    private var sortPicker: some View {
+        Picker("search.sort", selection: Binding(
+            get: { vm.sort },
+            set: { vm.sort = $0; vm.reload() }
+        )) {
+            ForEach(DiscoverSort.allCases) { option in
+                Text(option.title).tag(option)
+            }
+        }
+        // The menu's own rows, not a menu in it.
+        .pickerStyle(.inline)
+        .labelsHidden()
+    }
+
+    private var sortMenu: some View {
+        Menu { sortPicker } label: {
+            HStack(spacing: 4) {
+                Text(vm.sort.title)
+                    .font(.subheadline.weight(.semibold))
+                IconView("chevron.down")
+                    .font(.caption2.weight(.bold))
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color.secondary.opacity(0.12), in: Capsule())
         }
     }
 
@@ -237,7 +254,7 @@ struct RecentSearchesRow: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 16)
+            .cardGridMargin()
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -266,7 +283,7 @@ struct RecentSearchesRow: View {
                         }
                     }
                 }
-                .padding(.horizontal, 16)
+                .cardGridMargin()
             }
         }
     }
@@ -290,21 +307,13 @@ struct FilterChip: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            if isFullScreen { word } else { capsule }
+        if isFullScreen {
+            ListPill(title: title, isSelected: selected, action: action)
+        } else {
+            Button(action: action) { capsule }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    /// Like the tabs of the full-screen pages.
-    private var word: some View {
-        Text(title)
-            .font(.system(size: 16, weight: .bold))
-            .foregroundStyle(.white.opacity(selected ? 1 : 0.55))
-            .padding(.trailing, 12)
-            .frame(height: 44)
-            .contentShape(Rectangle())
     }
 
     private var capsule: some View {

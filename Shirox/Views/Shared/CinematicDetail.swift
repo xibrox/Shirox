@@ -10,6 +10,9 @@ enum DetailLayoutSetting {
     /// An iPhone's Home, detail pages and Library: on by default; off brings back the banner,
     /// the poster-and-list pages and the list.
     static let fullScreenKey = "fullScreenLayout"
+    /// The same design on an iPad and a Mac: off by default, where every page is built like Home.
+    /// A key of its own, so a synced iPhone doesn't switch them over.
+    static let fullScreenWideKey = "fullScreenLayoutWide"
     /// The player's own switch, apart from the pages'.
     static let fullScreenPlayerKey = "fullScreenPlayer"
     /// The manga reader's.
@@ -50,21 +53,19 @@ enum DetailLayoutSetting {
         #endif
     }
 
-    /// The new design on the pages other than Home and the AniList ones: an iPhone's, or the wide one
-    /// of an iPad and a Mac.
+    /// A page drawn over artwork, on the pages other than Home and the AniList ones: always on an
+    /// iPad and a Mac, whose two designs both are, and an iPhone's where it's `enabled`.
     static func usesNewPages(enabled: Bool, horizontalSizeClass: UserInterfaceSizeClass?) -> Bool {
-        usesFullScreen(enabled: enabled, horizontalSizeClass: horizontalSizeClass)
-            || usesCinematic(enabled: enabled, horizontalSizeClass: horizontalSizeClass)
+        usesFullScreen(enabled: enabled, wide: true, horizontalSizeClass: horizontalSizeClass)
     }
 
-    /// The full-screen layout, one title's artwork filling the page: an iPhone, or an iPad app
-    /// in a split as narrow as one.
-    static func usesFullScreen(enabled: Bool, horizontalSizeClass: UserInterfaceSizeClass?) -> Bool {
+    /// The full-screen layout, one title's artwork filling the page. `enabled` is the iPhone's switch,
+    /// which an iPad app in a split as narrow as one goes by too; `wide` that of an iPad and a Mac.
+    static func usesFullScreen(enabled: Bool, wide: Bool, horizontalSizeClass: UserInterfaceSizeClass?) -> Bool {
         #if os(iOS) && !targetEnvironment(macCatalyst)
-        return enabled && horizontalSizeClass == .compact
-        #else
-        return false
+        if enabled, horizontalSizeClass == .compact { return true }
         #endif
+        return usesCinematic(enabled: wide, horizontalSizeClass: horizontalSizeClass)
     }
 }
 

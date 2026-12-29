@@ -49,6 +49,7 @@ struct LibraryView: View {
     /// The new design's posters over artwork, instead of rows.
     @AppStorage("libraryWallLayout") private var wallLayout = true
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @AppStorage(DetailLayoutSetting.fullScreenWideKey) private var fullScreenWide = false
     @State private var isSearchingWall = false
     @State private var isWallScrolled = false
     @ObservedObject private var continueWatching = ContinueWatchingManager.shared
@@ -605,23 +606,23 @@ struct LibraryView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     if vm.isLocal {
-                        LibraryListPill(title: String(localized: "common.all"), isSelected: vm.showsAll) { vm.selectAll() }
+                        ListPill(title: String(localized: "common.all"), isSelected: vm.showsAll) { vm.selectAll() }
                             .id(Self.allPill)
                     }
                     ForEach(orderedStatuses) { status in
-                        LibraryListPill(title: status.displayName(for: vm.mediaType), isSelected: vm.isShowing(status)) {
+                        ListPill(title: status.displayName(for: vm.mediaType), isSelected: vm.isShowing(status)) {
                             vm.selectStatus(status)
                         }
                         .id(status.rawValue)
                     }
                     if !vm.isLocal {
                         ForEach(vm.customListNames, id: \.self) { name in
-                            LibraryListPill(title: name, isSelected: vm.selectedCustomList == name) { vm.selectCustomList(name) }
+                            ListPill(title: name, isSelected: vm.selectedCustomList == name) { vm.selectCustomList(name) }
                                 .id(Self.pillID(name))
                         }
                     }
                     ForEach(vm.isLocal ? localLibrary.collections : []) { collection in
-                        LibraryListPill(title: collection.name, isSelected: vm.selectedCustomList == collection.name) {
+                        ListPill(title: collection.name, isSelected: vm.selectedCustomList == collection.name) {
                             vm.selectCustomList(collection.name)
                         }
                         .id(Self.pillID(collection.name))
@@ -1190,7 +1191,7 @@ struct LibraryView: View {
     // MARK: - iPad and Mac
 
     private var usesWide: Bool {
-        wallLayout && DetailLayoutSetting.usesCinematic(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+        wallLayout && DetailLayoutSetting.usesCinematic(enabled: !fullScreenWide, horizontalSizeClass: horizontalSizeClass)
     }
 
     /// The page of an iPad and a Mac, built like Home: the title gone on with last over its artwork,
@@ -1319,13 +1320,16 @@ struct LibraryView: View {
         default: return false
         }
     }
-    #endif
 
-    #if os(iOS)
     // MARK: - Poster wall
 
     private var usesWall: Bool {
-        wallLayout && DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+        wallLayout && DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, wide: fullScreenWide, horizontalSizeClass: horizontalSizeClass)
+    }
+
+    /// The wall on an iPad or a Mac.
+    private var isWallWide: Bool {
+        DetailLayoutSetting.usesCinematic(enabled: fullScreenWide, horizontalSizeClass: horizontalSizeClass)
     }
 
     private var wall: some View {
@@ -1336,7 +1340,8 @@ struct LibraryView: View {
                         // One title fills the screen, on under the tab bar.
                         let covered = displayedEntries.count == 1 && simklSearchRequest == nil ? geo.safeAreaInsets.bottom : 0
                         PosterWall(items: displayedEntries, id: \.media.uniqueId, width: geo.size.width,
-                                   fillHeight: geo.safeAreaInsets.top + geo.size.height + covered) { entry, size, isLead in
+                                   fillHeight: geo.safeAreaInsets.top + geo.size.height + covered,
+                                   isWide: isWallWide) { entry, size, isLead in
                             wallTile(entry, size: size, isLead: isLead, coveredHeight: covered)
                         }
                         .padding(.bottom, -covered)
@@ -1357,7 +1362,8 @@ struct LibraryView: View {
             }
             .hideScrollEdgeEffect()
             .gooeyRefreshable { await refreshLibrary() }
-            .ignoresSafeArea()
+            // The wall stops at an iPad's or a Mac's sidebar; its posters would be cut off under it.
+            .ignoresSafeArea(edges: isWallWide ? .vertical : .all)
             // Another list, or a search's results, starts from its top.
             .id("\(vm.source)-\(vm.mediaType)-\(listName)-\(searchText.isEmpty)")
             .overlay(alignment: .top) { wallHeader(topInset: geo.safeAreaInsets.top) }
@@ -1374,17 +1380,12 @@ struct LibraryView: View {
                 WallSearchField(prompt: "library.search_library", text: $searchText)
             } else {
                 HStack(spacing: 24) {
+                    #if os(macOS)
+                    // The iPad has it in its bar.
+                    wallListMenu
+                    #endif
                     ForEach(vm.source.mediaKinds, id: \.self) { kind in
-                        Button { vm.selectMediaType(kind) } label: {
-                            Text(kind.pillTitle)
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(.white.opacity(vm.mediaType == kind ? 1 : 0.6))
-                                .shadow(color: .black.opacity(0.4), radius: 4)
-                                .frame(height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .pressable()
-                        .accessibilityAddTraits(vm.mediaType == kind ? .isSelected : [])
+                        WallKindButton(title: kind.pillTitle, isSelected: vm.mediaType == kind) { vm.selectMediaType(kind) }
                     }
                     Spacer(minLength: 0)
                 }
@@ -1406,6 +1407,7 @@ struct LibraryView: View {
             PosterWallTile(title: entry.media.title.displayTitle,
                            imageURL: entry.media.coverImage.extraLarge ?? entry.media.coverImage.large ?? "",
                            tvdbID: entry.media.usesTVDBArtwork ? (entry.media.id, entry.media.provider) : nil,
+                           isWide: isWallWide, media: entry.media,
                            size: size, isLead: isLead, progressText: card.progressText,
                            fraction: card.fraction, coveredHeight: coveredHeight, startsPage: isLead,
                            onPlay: resumable.map { item in { ContinueWatchingResume.resume(item) } })
@@ -1427,17 +1429,7 @@ struct LibraryView: View {
 
     /// The bar's left side: the list on screen, which opens the choice of lists.
     private var wallListMenu: some View {
-        Menu { statusMenuContent } label: {
-            HStack(spacing: 6) {
-                Text(listName)
-                    .font(.system(size: 26, weight: .heavy))
-                    .tracking(-0.6)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                IconView("chevron.down").font(.system(size: 15, weight: .bold))
-            }
-            .foregroundStyle(.white)
-        }
+        WallListMenu(name: listName) { statusMenuContent }
     }
 
     private var wallSearchButton: some View {
@@ -1615,7 +1607,7 @@ struct LibraryView: View {
                 entriesList
             }
             #elseif os(macOS)
-            if usesWide { wide } else { classicContent }
+            if usesWide { wide } else if usesWall { wall } else { classicContent }
             #else
             classicContent
             #endif
@@ -1665,7 +1657,14 @@ struct LibraryView: View {
             }
         }
         #else
+        #if os(macOS)
+        // The service and the genres, which the wall has no room for, are in there with the order.
+        .toolbarZoomSource("sort", in: sheetZoom, placement: .automatic) {
+            if usesWall { wallOptionsMenu } else { sortMenu }
+        }
+        #else
         .toolbarZoomSource("sort", in: sheetZoom, placement: .automatic) { sortMenu }
+        #endif
         .toolbarZoomSource("account", in: sheetZoom, placement: .automatic) { accountToolbarItem }
         #endif
         .task { await vm.autoRefreshIfNeeded() }
@@ -1700,7 +1699,7 @@ struct LibraryView: View {
         .modifier(LibraryBarStyle(isWall: usesWall || usesWide, searchText: $searchText))
         #elseif os(macOS)
         .navigationTitle("common.library")
-        .modifier(DarkBars(isActive: usesWide))
+        .modifier(DarkBars(isActive: usesWide || usesWall))
         // The window toolbar's field filters the library (see `MacToolbarSearch`).
         .modifier(MacToolbarFilter(text: $searchText))
         #else
@@ -1888,33 +1887,6 @@ struct LibraryView: View {
         } message: { entry in
             Text("library.this_will_remove_from_your \(entry.media.title.displayTitle)")
         }
-    }
-}
-
-/// One of My Library's lists, in the row of them.
-private struct LibraryListPill: View {
-    let title: String
-    let isSelected: Bool
-    let action: () -> Void
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, 14)
-                .frame(height: 34)
-                .foregroundStyle(isSelected ? (colorScheme == .dark ? Color.black : .white) : .primary)
-                .background {
-                    // The material keeps the name readable over the wall's artwork.
-                    if isSelected { Capsule().fill(Color.primary) } else { Capsule().fill(.ultraThinMaterial) }
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

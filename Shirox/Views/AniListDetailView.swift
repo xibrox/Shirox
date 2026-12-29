@@ -75,14 +75,15 @@ struct AniListDetailView: View {
     @State private var leadingInset: CGFloat = 0
     @AppStorage(DetailLayoutSetting.cinematicKey) private var cinematicLayout = true
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @AppStorage(DetailLayoutSetting.fullScreenWideKey) private var fullScreenWide = false
 
     /// The full-window artwork layout, on an iPad or a Mac.
     private var usesCinematicLayout: Bool {
-        DetailLayoutSetting.usesCinematic(enabled: cinematicLayout, horizontalSizeClass: horizontalSizeClass)
+        DetailLayoutSetting.usesCinematic(enabled: cinematicLayout && !fullScreenWide, horizontalSizeClass: horizontalSizeClass)
     }
 
     private var usesFullScreen: Bool {
-        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, wide: fullScreenWide, horizontalSizeClass: horizontalSizeClass)
     }
 
     private var platformBackground: Color {
@@ -174,9 +175,7 @@ struct AniListDetailView: View {
                         MediaDetailsSheet(aniListID: pageAniListID, synopsis: media.plainDescription ?? "")
                     }
             } else if usesFullScreen {
-                #if os(iOS)
                 fullScreenContent(media: media)
-                #endif
             } else {
                 content(media: media)
             }
@@ -186,9 +185,7 @@ struct AniListDetailView: View {
         } else if vm.isLoading {
             #if !os(tvOS)
             if usesFullScreen {
-                #if os(iOS)
                 FullScreenDetailSkeleton()
-                #endif
             } else if usesCinematicLayout {
                 CinematicDetailSkeleton(leadingInset: leadingInset)
             } else {
@@ -225,7 +222,8 @@ struct AniListDetailView: View {
     private var navTitled: AnyView {
         AnyView(navBase
         #if os(iOS)
-        .ignoresSafeArea(edges: [.top, .leading])
+        // The full-screen page needs to know how wide the sidebar is.
+        .ignoresSafeArea(edges: usesFullScreen && horizontalSizeClass == .regular ? [] : [.top, .leading])
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundHidden()
         #endif
@@ -405,6 +403,7 @@ struct AniListDetailView: View {
                 .zoomingOut(of: "edit", in: sheetZoom)
         }
         #elseif os(macOS)
+        .modifier(DarkBars(isActive: usesFullScreen))
         // On a Mac these sit in the window's toolbar: a button floating over the episode list
         // covered the play buttons under the pointer.
         .toolbar {
@@ -1871,10 +1870,9 @@ struct AniListDetailView: View {
         }
     }
 
-    #if os(iOS)
     // MARK: - Full-screen layout
 
-    /// The iPhone page: artwork, title and Watch on the first screen, with the episodes, related
+    /// The full-screen page: artwork, title and Watch on the first screen, with the episodes, related
     /// titles and details as tabs under them.
     private func fullScreenContent(media: Media) -> some View {
         let hasEpisodes = !isSingleEpisode(media)
@@ -1891,6 +1889,7 @@ struct AniListDetailView: View {
             synopsis: synopsis,
             imageURL: media.coverImage.extraLarge ?? media.coverImage.large ?? "",
             tvdbID: media.usesTVDBArtwork ? (media.id, media.provider) : nil,
+            media: media,
             space: "heroScroll",
             onMore: showDetails
         ) {
@@ -1963,7 +1962,6 @@ struct AniListDetailView: View {
                                                                    : String(localized: "detail.oldest_episodes_first_show_newest"),
                                turned: isReversed) { isReversed.toggle() }
     }
-    #endif
     #endif
 }
 

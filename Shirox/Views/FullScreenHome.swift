@@ -1,8 +1,8 @@
 import SwiftUI
 
-#if os(iOS)
-/// Home on an iPhone: one title fills the screen, a swipe up or down brings the next, and the tabs
-/// along the top switch between Continue Watching and the source's lists.
+#if !os(tvOS)
+/// Home in the full-screen design: one title fills the screen, a swipe up or down brings the next, and
+/// the tabs along the top switch between Continue Watching and the source's lists.
 struct FullScreenHome: View {
     /// One tab.
     struct Section: Identifiable {
@@ -46,7 +46,12 @@ struct FullScreenHome: View {
     /// The manga whose chapters are being fetched.
     @State private var loadingReading: String?
 
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
     private static let space = "fullScreenHome"
+
+    /// An iPad or a Mac.
+    private var isWide: Bool { DetailLayoutSetting.usesCinematic(enabled: true, horizontalSizeClass: horizontalSizeClass) }
 
     private var current: Section? {
         sections.first { $0.id == pickedID } ?? sections.first { $0.seeAll != nil && $0.id != Section.jellyfinID } ?? sections.first
@@ -64,16 +69,18 @@ struct FullScreenHome: View {
                         if current.isList {
                             list(of: current, size: size, insets: insets)
                         } else {
-                            pages(of: current, size: size, bottomInset: insets.bottom)
+                            pages(of: current, size: size, insets: insets)
                         }
                     }
                         // A list of its own per tab, so each opens on its first title.
                         .id(current.id)
                         .transition(.opacity)
                 }
-                topShade(height: insets.top + 90)
+                topShade(height: insets.top + (isWide ? 150 : 90))
                 tabs
                     .padding(.top, insets.top)
+                    // Clear of the sidebar, which the artwork runs under.
+                    .padding(.leading, insets.leading)
                 if let current, !current.isList, current.pages.count > 1 {
                     PageMarks(count: current.pages.count, index: pageIndex)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
@@ -92,13 +99,16 @@ struct FullScreenHome: View {
         ScrollView(showsIndicators: false) {
             Group {
                 if section.id == "reading" {
-                    ContinueReadingList(readerContext: $readerContext, detailItem: $readingDetail, leads: true)
+                    // A cover is cropped to a strip in a large tile that wide.
+                    ContinueReadingList(readerContext: $readerContext, detailItem: $readingDetail, leads: !isWide)
                 } else {
                     ContinueWatchingList(navTarget: $watchingTarget, leads: true)
                 }
             }
+            .frame(maxWidth: isWide ? 1_100 : .infinity)
             .padding(.top, insets.top + 56)
             .padding(.bottom, insets.bottom + 20)
+            .padding(.leading, insets.leading)
             .frame(width: size.width)
         }
         // Rows fade out before they get under the tabs.
@@ -122,12 +132,12 @@ struct FullScreenHome: View {
         }
     }
 
-    private func pages(of section: Section, size: CGSize, bottomInset: CGFloat) -> some View {
+    private func pages(of section: Section, size: CGSize, insets: EdgeInsets) -> some View {
         ScrollView(showsIndicators: false) {
             LazyVStack(spacing: 0) {
                 ForEach(section.pages) { page in
                     link(for: page) {
-                        FullScreenHomePage(page: page, isLoading: page.id == loadingReading, bottomInset: bottomInset, size: size,
+                        FullScreenHomePage(page: page, isLoading: page.id == loadingReading, insets: insets, size: size, isWide: isWide,
                                            isFirst: page.id == section.pages.first?.id, isLast: page.id == section.pages.last?.id)
                     }
                     .frame(width: size.width, height: size.height)
@@ -178,7 +188,7 @@ struct FullScreenHome: View {
     // MARK: Top
 
     private func topShade(height: CGFloat) -> some View {
-        LinearGradient(colors: [.black.opacity(0.7), .black.opacity(0.45), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+        LinearGradient(colors: [.black.opacity(isWide ? 0.8 : 0.7), .black.opacity(isWide ? 0.65 : 0.45), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
             .frame(height: height)
             .allowsHitTesting(false)
     }
@@ -232,7 +242,7 @@ struct FullScreenHome: View {
         } label: {
             Text(section.title)
                 .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(.white.opacity(isOn ? 1 : 0.72))
+                .foregroundStyle(.white.opacity(isOn ? 1 : isWide ? 0.8 : 0.72))
                 .frame(height: 44)
                 .contentShape(Rectangle())
         }
@@ -247,8 +257,9 @@ struct FullScreenHome: View {
 private struct FullScreenHomePage: View {
     let page: FullScreenHome.Page
     let isLoading: Bool
-    let bottomInset: CGFloat
+    let insets: EdgeInsets
     let size: CGSize
+    let isWide: Bool
     let isFirst: Bool
     let isLast: Bool
 
@@ -259,7 +270,7 @@ private struct FullScreenHomePage: View {
     var body: some View {
         _ = appTint
         return ZStack(alignment: .bottom) {
-            FullScreenArtwork(imageURL: ownImageURL, tvdbID: tvdbID, tint: $tint)
+            artwork
                 .overlay {
                     LinearGradient(stops: [.init(color: tint.shade.opacity(0), location: 0.42),
                                            .init(color: tint.shade.opacity(0.75), location: 0.68),
@@ -268,27 +279,37 @@ private struct FullScreenHomePage: View {
                 }
                 .fillsOverscroll(size: size, top: isFirst, bottom: isLast ? size.height : nil)
             details
-                .padding(.leading, 24)
-                .padding(.trailing, 22)
-                .padding(.bottom, bottomInset + 20)
+                .padding(.leading, (isWide ? CinematicMetrics.margin : 24) + insets.leading)
+                .padding(.trailing, isWide ? CinematicMetrics.margin : 22)
+                .padding(.bottom, insets.bottom + (isWide ? 36 : 20))
         }
         .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var artwork: some View {
+        // Upright, a poster fills the screen better.
+        if isWide, size.width > size.height {
+            WideArtwork(imageURL: ownImageURL, wideURL: wideURL, media: wideMedia, tint: $tint)
+        } else {
+            FullScreenArtwork(imageURL: ownImageURL, tvdbID: tvdbID, tint: $tint)
+        }
     }
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(title)
-                .font(.system(size: 44, weight: .heavy))
-                .tracking(-1.4)
+                .font(.system(size: isWide ? 72 : 44, weight: .heavy))
+                .tracking(isWide ? -2.4 : -1.4)
                 .lineLimit(3)
                 .minimumScaleFactor(0.55)
                 .multilineTextAlignment(.leading)
                 .foregroundStyle(.white)
                 .padding(.trailing, 20)
+                .frame(maxWidth: isWide ? 900 : .infinity, alignment: .leading)
             HStack(alignment: .bottom, spacing: 18) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(text)
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.system(size: isWide ? 18 : 16, weight: .medium))
                         .lineSpacing(2)
                         .lineLimit(3)
                         .multilineTextAlignment(.leading)
@@ -303,17 +324,18 @@ private struct FullScreenHomePage: View {
                             .frame(height: 5)
                     }
                 }
+                .frame(maxWidth: isWide ? 640 : .infinity, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 ZStack {
                     if isLoading {
                         ProgressView().tint(tint.onAccent)
                     } else {
                         IconView(isReading ? "book.fill" : "play.fill")
-                            .font(.system(size: 24, weight: .bold))
+                            .font(.system(size: isWide ? 32 : 24, weight: .bold))
                     }
                 }
                 .foregroundStyle(tint.onAccent)
-                .frame(width: 64, height: 64)
+                .frame(width: isWide ? 88 : 64, height: isWide ? 88 : 64)
                 .background(tint.accent, in: Circle())
                 .accessibilityHidden(true)
             }
@@ -373,6 +395,20 @@ private struct FullScreenHomePage: View {
         }
     }
 
+    /// A wide picture known without a search.
+    private var wideURL: String? {
+        switch page {
+        case .media(let media): return media.simklTitleKind == nil ? nil : media.bannerImage
+        case .jellyfin(let item): return JellyfinService.shared.backdropURL(for: item)?.absoluteString
+        case .watching, .reading: return nil
+        }
+    }
+
+    private var wideMedia: Media? {
+        if case .media(let media) = page { return media }
+        return nil
+    }
+
     private var tvdbID: (id: Int, provider: ProviderType)? {
         switch page {
         case .media(let media): return media.usesTVDBArtwork ? (media.id, media.provider) : nil
@@ -404,7 +440,7 @@ struct FullScreenArtwork: View {
             .overlay {
                 if !url.isEmpty {
                     CachedAsyncImage(urlString: url, onLoad: { image in
-                        guard let cgImage = image.cgImage, let found = ArtworkTint(cgImage: cgImage) else { return }
+                        guard let found = ArtworkTint(image: image) else { return }
                         withAnimation(.easeInOut(duration: 0.3)) { tint = found }
                     })
                 }
@@ -417,9 +453,6 @@ struct FullScreenArtwork: View {
     }
 }
 
-#endif
-
-#if !os(tvOS)
 /// Behind a full-screen page: a dim blur of its artwork. It's what shows past the last title, under
 /// the tab bar and when the page is pulled beyond its end, in place of plain black.
 struct ArtworkGround: View {
@@ -444,9 +477,6 @@ struct ArtworkGround: View {
     }
 }
 
-#endif
-
-#if os(iOS)
 extension View {
     /// Artwork at the end of a page grows into the gap when the page is pulled past that end.
     /// `top` for artwork that starts at the top of the screen; `bottom` is the screen's height, for
@@ -463,9 +493,6 @@ extension View {
     }
 }
 
-#endif
-
-#if !os(tvOS)
 /// The page dims a little under a finger; shrinking a whole screen would show its edges.
 struct FullScreenPageStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -475,9 +502,6 @@ struct FullScreenPageStyle: ButtonStyle {
     }
 }
 
-#endif
-
-#if os(iOS)
 /// Where in the list this title is. A long list shows the marks around the current one.
 private struct PageMarks: View {
     let count: Int
@@ -507,6 +531,20 @@ private struct PageIndexKey: PreferenceKey {
     }
 }
 
+/// Stops on whole pages, from iOS 17.
+private struct PagedScroll: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 17, *) {
+            content.scrollTargetBehavior(.paging)
+        } else {
+            // shortcut: scrolls freely before iOS 17, wrap a UIPageViewController if that's missed.
+            content
+        }
+    }
+}
+#endif
+
+#if os(iOS)
 /// White clock, buttons and tab bar over the artwork, whatever the system's theme.
 struct DarkBars: ViewModifier {
     let isActive: Bool
@@ -580,18 +618,6 @@ private struct DarkWindow: UIViewControllerRepresentable {
                 let style = isHeld ? .dark : AppColorScheme.current.interfaceStyle
                 if window.overrideUserInterfaceStyle != style { window.overrideUserInterfaceStyle = style }
             }
-        }
-    }
-}
-
-/// Stops on whole pages, from iOS 17.
-private struct PagedScroll: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 17, *) {
-            content.scrollTargetBehavior(.paging)
-        } else {
-            // shortcut: scrolls freely before iOS 17, wrap a UIPageViewController if that's missed.
-            content
         }
     }
 }

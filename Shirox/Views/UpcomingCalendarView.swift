@@ -440,6 +440,7 @@ struct UpcomingCalendarView: View {
     #endif
     #if !os(tvOS)
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @AppStorage(DetailLayoutSetting.fullScreenWideKey) private var fullScreenWide = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var usesFullScreen: Bool {
@@ -542,28 +543,18 @@ struct UpcomingCalendarView: View {
         list
         #else
         if usesFullScreen {
-            #if os(iOS)
-            if horizontalSizeClass == .regular {
-                wideSchedule
+            if DetailLayoutSetting.usesCinematic(enabled: !fullScreenWide, horizontalSizeClass: horizontalSizeClass) {
+                WideSchedule(vm: vm, showsCalendar: showsCalendar, selectedDay: $selectedDay) { await refresh() }
             } else if showsCalendar {
                 FullScreenScheduleCalendar(vm: vm, selectedDay: $selectedDay) { await refresh() }
             } else {
                 FullScreenSchedule(days: vm.week, status: vm.status, selectedDay: $selectedDay) { await refresh() }
             }
-            #else
-            wideSchedule
-            #endif
         } else {
             dayPage
         }
         #endif
     }
-
-    #if !os(tvOS)
-    private var wideSchedule: some View {
-        WideSchedule(vm: vm, showsCalendar: showsCalendar, selectedDay: $selectedDay) { await refresh() }
-    }
-    #endif
 
     private struct LoadID: Hashable {
         let kind: MediaKind

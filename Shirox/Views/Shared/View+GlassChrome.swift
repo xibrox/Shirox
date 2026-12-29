@@ -320,6 +320,8 @@ struct HeaderBlur: View {
         let windows = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows
         return (windows?.first(where: \.isKeyWindow) ?? windows?.first)?.safeAreaInsets.top ?? 0
     }
+    #else
+    static let windowTopInset: CGFloat = 0
     #endif
 
     var body: some View {

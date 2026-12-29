@@ -9,6 +9,8 @@ struct WideArtwork: View {
     var wideURL: String?
     /// The title, to look its wide artwork up when there's no `wideURL`.
     var media: Media?
+    /// Where the colours found in it go.
+    var tint: Binding<ArtworkTint>?
     /// TheTVDB's wide artwork, or AniList's banner where it has none.
     @State private var foundURL: String?
     /// Whether `imageURL` is taller than wide; nil until it's there.
@@ -24,13 +26,21 @@ struct WideArtwork: View {
         return TVDBMappingService.shared.getCachedArtwork(for: media.id, provider: media.provider).fanart
     }
 
+    private func report(_ image: PlatformImage) {
+        guard let tint, let found = ArtworkTint(image: image) else { return }
+        withAnimation(.easeInOut(duration: 0.3)) { tint.wrappedValue = found }
+    }
+
     private func usesTVDB(_ media: Media) -> Bool { media.usesTVDBArtwork && !media.isManga }
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
                 if !imageURL.isEmpty, !hasWide {
-                    CachedAsyncImage(urlString: imageURL, onLoad: { isPoster = $0.size.height > $0.size.width })
+                    CachedAsyncImage(urlString: imageURL, onLoad: { image in
+                        isPoster = image.size.height > image.size.width
+                        report(image)
+                    })
                         .frame(width: geo.size.width, height: geo.size.height)
                         .clipped()
                         .blur(radius: isPoster == true ? 50 : 0, opaque: true)
@@ -49,7 +59,10 @@ struct WideArtwork: View {
                     }
                 }
                 if let wide {
-                    CachedAsyncImage(urlString: wide, onLoad: { _ in hasWide = true })
+                    CachedAsyncImage(urlString: wide, onLoad: { image in
+                        hasWide = true
+                        report(image)
+                    })
                         .frame(width: geo.size.width, height: geo.size.height)
                         .clipped()
                         .opacity(hasWide ? 1 : 0)

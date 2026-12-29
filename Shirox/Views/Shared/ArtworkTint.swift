@@ -26,6 +26,15 @@ struct ArtworkTint: Equatable {
         self.accentHSB = accentHSB
     }
 
+    init?(image: PlatformImage) {
+        #if os(macOS)
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        #else
+        guard let cgImage = image.cgImage else { return nil }
+        #endif
+        self.init(cgImage: cgImage)
+    }
+
     /// Reads the image shrunk to a few pixels: the average of its lower third gives the dark
     /// colour, its strongest colour the bright one.
     init?(cgImage: CGImage) {

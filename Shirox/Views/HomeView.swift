@@ -37,6 +37,7 @@ struct HomeView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage(DetailLayoutSetting.cinematicHomeKey) private var cinematicHome = true
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @AppStorage(DetailLayoutSetting.fullScreenWideKey) private var fullScreenWide = false
 
     /// The full-window artwork layout, on an iPad or a Mac — while there's a hero to show.
     private var usesCinematicLayout: Bool {
@@ -44,13 +45,13 @@ struct HomeView: View {
             && DetailLayoutSetting.usesCinematic(enabled: cinematicHome, horizontalSizeClass: horizontalSizeClass)
     }
 
-    /// One title to a screen, as an iPhone has it.
-    private var isPhoneLayout: Bool {
-        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+    /// One title to a screen.
+    private var usesFullScreen: Bool {
+        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, wide: fullScreenWide, horizontalSizeClass: horizontalSizeClass)
     }
 
     @ViewBuilder private var fullScreenHome: some View {
-        #if os(iOS)
+        #if !os(tvOS)
         ZStack {
             FullScreenHome(sections: fullScreenSections, watchingTarget: $cwNavTarget,
                            readerContext: $readerContext, readingDetail: $readingDetail,
@@ -175,7 +176,7 @@ struct HomeView: View {
         ].filter { !$0.items.isEmpty }
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     /// The full-screen Home's tabs.
     private var fullScreenSections: [FullScreenHome.Section] {
         var sections: [FullScreenHome.Section] = []
@@ -235,11 +236,11 @@ struct HomeView: View {
                 } else if let error = emptyError {
                     ContentUnavailableView {
                         Label("common.couldnt_load", icon: "wifi.slash")
-                            .font(isPhoneLayout ? nil : .title2.weight(.semibold))
+                            .font(usesFullScreen ? nil : .title2.weight(.semibold))
                     } description: {
                         Text(error)
                     } actions: {
-                        if isPhoneLayout {
+                        if usesFullScreen {
                             Button("common.retry") { Task { await reloadCurrent() } }
                         } else {
                             Button { Task { await reloadCurrent() } } label: {
@@ -253,10 +254,10 @@ struct HomeView: View {
                             .pressable()
                         }
                     }
-                    .fullScreenState(onlyPhone: true)
+                    .fullScreenState(isHome: true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .transition(.opacity)
-                } else if isPhoneLayout {
+                } else if usesFullScreen {
                     fullScreenHome
                 } else if usesCinematicLayout {
                     // In a ZStack so a switch's leaving and arriving pages overlap.
@@ -323,8 +324,8 @@ struct HomeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackgroundHidden()
             #endif
-            #if os(iOS)
-            .modifier(DarkBars(isActive: isPhoneLayout && !isEmpty))
+            #if !os(tvOS)
+            .modifier(DarkBars(isActive: usesFullScreen && !isEmpty))
             #endif
             .modifier(HomeToolbar(discovery: discovery, kind: $discovery.simklKind, zoom: calendarZoom) { showUpcoming = true })
             // A page, growing out of the calendar button on its way in.

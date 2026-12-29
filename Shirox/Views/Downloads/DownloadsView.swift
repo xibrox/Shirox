@@ -44,6 +44,7 @@ struct DownloadsView: View {
     @State private var searchText = ""
     @State private var storage: StorageUsage?
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @AppStorage(DetailLayoutSetting.fullScreenWideKey) private var fullScreenWide = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var isSearchingWall = false
     @State private var isWallScrolled = false
@@ -309,18 +310,14 @@ struct DownloadsView: View {
                     )
                     .fullScreenState()
                 } else {
-                    #if os(iOS)
                     if usesWide { wide } else if usesWall { wall } else { list }
-                    #else
-                    if usesWide { wide } else { list }
-                    #endif
                 }
             }
             #if os(iOS)
             .modifier(DownloadsBar(isWall: usesWall || usesWide, hasItems: hasAnything, sortOrder: $sortOrder) { wallSearchButton })
             #else
             .navigationTitle("common.downloads")
-            .modifier(DarkBars(isActive: usesWide))
+            .modifier(DarkBars(isActive: usesWide || usesWall))
             .modifier(SortToolbar(isShown: hasAnything, sortOrder: $sortOrder))
             #endif
             // Re-measured whenever something finishes or is removed, off the main thread: an
@@ -491,14 +488,17 @@ struct DownloadsView: View {
     // MARK: - Poster wall
 
     private var usesWide: Bool {
-        DetailLayoutSetting.usesCinematic(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+        DetailLayoutSetting.usesCinematic(enabled: !fullScreenWide, horizontalSizeClass: horizontalSizeClass)
     }
 
-    #if os(iOS)
     private var usesWall: Bool {
-        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, wide: fullScreenWide, horizontalSizeClass: horizontalSizeClass)
     }
-    #endif
+
+    /// The wall on an iPad or a Mac.
+    private var isWallWide: Bool {
+        DetailLayoutSetting.usesCinematic(enabled: fullScreenWide, horizontalSizeClass: horizontalSizeClass)
+    }
 
     /// One downloaded title on the wall, a show or a manga.
     private struct WallTitle: Identifiable {
@@ -647,7 +647,6 @@ struct DownloadsView: View {
         .padding(.horizontal, CinematicMetrics.margin)
     }
 
-    #if os(iOS)
     private var wall: some View {
         let titles = wallTitles
         let isActive = (showsAnime && !inProgress.isEmpty) || (showsManga && !mangaInProgress.isEmpty)
@@ -663,9 +662,11 @@ struct DownloadsView: View {
                     if !titles.isEmpty {
                         PosterWall(items: titles, id: \.id, width: geo.size.width,
                                    // Leaves the space summary its room above the tab bar.
-                                   fillHeight: isActive || hasFailed ? 0 : geo.safeAreaInsets.top + geo.size.height - 112) { title, size, isLead in
+                                   fillHeight: isActive || hasFailed ? 0 : geo.safeAreaInsets.top + geo.size.height - 112,
+                                   isWide: isWallWide) { title, size, isLead in
                             NavigationLink { title.page() } label: {
-                                PosterWallTile(title: title.title, imageURL: title.imageURL, size: size, isLead: isLead,
+                                PosterWallTile(title: title.title, imageURL: title.imageURL, isWide: isWallWide,
+                                               media: title.media, wideURL: title.wideURL, size: size, isLead: isLead,
                                                progressText: title.progressText,
                                                fraction: title.fraction > 0 ? title.fraction : nil,
                                                startsPage: isLead && !isActive)
@@ -691,13 +692,16 @@ struct DownloadsView: View {
                 .reportsScrolled(past: isActive ? 10 : 220, to: $isWallScrolled)
             }
             .hideScrollEdgeEffect()
-            .ignoresSafeArea()
+            .ignoresSafeArea(edges: isWallWide ? .vertical : .all)
             .id("\(kindFilter)-\(searchText.isEmpty)")
             .overlay(alignment: .top) { wallHeader(topInset: geo.safeAreaInsets.top) }
         }
         .background(ArtworkGround(imageURL: titles.last?.imageURL ?? ""))
         .environment(\.colorScheme, .dark)
         .environment(\.usesFullScreenStates, true)
+        #if os(macOS)
+        .searchable(text: $searchText, prompt: String(localized: "downloads.search_downloads"))
+        #endif
     }
 
     /// The kinds as words with the space they take, or the search field.
@@ -738,8 +742,6 @@ struct DownloadsView: View {
         .padding(.horizontal, FullScreenMetrics.margin)
         .wallHeaderShade(topInset: topInset, isScrolled: isWallScrolled)
     }
-
-    #endif
 
     /// What's downloading: each one's artwork fills with colour from the left as it comes in.
     @ViewBuilder private var wallActive: some View {

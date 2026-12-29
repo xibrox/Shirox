@@ -148,6 +148,12 @@ private struct ContinueEntry<Picture: View>: View {
     let isLead: Bool
     var isLoading = false
     @ViewBuilder let picture: () -> Picture
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    /// Lower where it's an iPad's or a Mac's width, or it would take the whole screen.
+    private var leadRatio: CGFloat {
+        DetailLayoutSetting.usesCinematic(enabled: true, horizontalSizeClass: horizontalSizeClass) ? 2.2 : 4 / 3
+    }
 
     var body: some View {
         if isLead { lead } else { row }
@@ -187,7 +193,7 @@ private struct ContinueEntry<Picture: View>: View {
 
     private var lead: some View {
         Color.clear
-            .aspectRatio(4 / 3, contentMode: .fit)
+            .aspectRatio(leadRatio, contentMode: .fit)
             .overlay { picture() }
             .overlay {
                 LinearGradient(stops: [.init(color: .black.opacity(0), location: 0.25), .init(color: .black.opacity(0.6), location: 0.65),

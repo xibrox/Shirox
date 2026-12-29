@@ -87,8 +87,22 @@ struct CardGrid<Content: View>: View {
 
     var body: some View {
         LazyVGrid(columns: shownColumns, spacing: isWide ? 24 : isFullScreen ? 16 : 12, content: content)
-            .padding(.horizontal, isWide ? CinematicMetrics.margin : 16)
+            .cardGridMargin()
     }
+}
+
+/// The side margin of a `CardGrid`, also for what stands above it.
+private struct CardGridMargin: ViewModifier {
+    @Environment(\.usesFullScreenGrid) private var isFullScreen
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    func body(content: Content) -> some View {
+        content.padding(.horizontal, isFullScreen && horizontalSizeClass != .compact ? CinematicMetrics.margin : 16)
+    }
+}
+
+extension View {
+    func cardGridMargin() -> some View { modifier(CardGridMargin()) }
 }
 
 /// A grid while it loads: empty cards in the full-screen design, a spinner otherwise.

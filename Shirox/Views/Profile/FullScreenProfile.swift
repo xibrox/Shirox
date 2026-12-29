@@ -20,20 +20,18 @@ struct FullScreenSocialPage<Heading: View, Content: View>: View {
     /// What's under the heading, given an iPhone's width; nil on an iPad and a Mac.
     @ViewBuilder let content: (CGFloat?) -> Content
 
-    #if os(iOS)
     @State private var tint = ArtworkTint.neutral
     @State private var isScrolled = false
+    @AppStorage(DetailLayoutSetting.fullScreenWideKey) private var fullScreenWide = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #endif
     @State private var leadingInset: CGFloat = 0
 
     var body: some View {
-        #if os(iOS)
-        if horizontalSizeClass == .regular { widePage } else { phonePage }
-        #else
-        widePage
-        #endif
+        if isWide && !fullScreenWide { widePage } else { fullScreenPage }
     }
+
+    /// An iPad or a Mac.
+    private var isWide: Bool { DetailLayoutSetting.usesCinematic(enabled: true, horizontalSizeClass: horizontalSizeClass) }
 
     /// Built like Home: the picture stays put behind the page.
     private var widePage: some View {
@@ -64,23 +62,30 @@ struct FullScreenSocialPage<Heading: View, Content: View>: View {
         #endif
     }
 
-    #if os(iOS)
-    private var phonePage: some View {
+    private var fullScreenPage: some View {
         GeometryReader { geo in
+            // The picture runs under a sidebar, the text beside it.
+            let leading = geo.safeAreaInsets.leading
+            let width = geo.size.width + leading
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     ZStack(alignment: .bottomLeading) {
-                        artwork(size: CGSize(width: geo.size.width, height: (geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom) * share))
-                        heading().padding(.horizontal, FullScreenMetrics.margin)
+                        artwork(size: CGSize(width: width, height: (geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom) * share))
+                        heading()
+                            .frame(maxWidth: isWide ? maxContentWidth : .infinity, alignment: .leading)
+                            .padding(.horizontal, FullScreenMetrics.margin)
+                            .padding(.leading, leading)
                     }
-                    content(geo.size.width)
+                    content(isWide ? nil : width)
+                        .frame(maxWidth: isWide ? maxContentWidth : .infinity, alignment: .leading)
                         .padding(.top, 14)
+                        .padding(.leading, leading)
                 }
-                .frame(width: geo.size.width)
+                .frame(width: width, alignment: .leading)
                 .padding(.bottom, geo.safeAreaInsets.bottom + 32)
                 .reportsScrolled(past: 40, to: $isScrolled)
             }
-            .coordinateSpace(name: "socialScroll")
+            .coordinateSpace(name: isWide ? "heroScroll" : "socialScroll")
             .hideScrollEdgeEffect()
             .gooeyRefreshable { await onRefresh() }
             .ignoresSafeArea()
@@ -90,10 +95,13 @@ struct FullScreenSocialPage<Heading: View, Content: View>: View {
         .preference(key: PageShadeKey.self, value: tint.shade)
         .environment(\.colorScheme, .dark)
         .environment(\.artworkTint, tint)
+        .environment(\.cinematicRows, isWide)
         .toolbarBackgroundHidden()
         .modifier(DarkBars(isActive: true))
         .scrollAwareNavTitle(title)
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
     }
 
     private func artwork(size: CGSize) -> some View {
@@ -111,7 +119,6 @@ struct FullScreenSocialPage<Heading: View, Content: View>: View {
             .fillsOverscroll(size: size, top: true)
             .accessibilityHidden(true)
     }
-    #endif
 }
 
 /// The large name on such a page.

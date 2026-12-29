@@ -1,8 +1,8 @@
 import SwiftUI
 
-#if os(iOS)
-/// The Library and Downloads on an iPhone: a wall of posters from edge to edge, the first one large
-/// and the rest in two uneven columns.
+#if !os(tvOS)
+/// The Library and Downloads in the full-screen design: a wall of posters from edge to edge, the first
+/// one large and the rest in uneven columns, two on an iPhone and more on an iPad and a Mac.
 struct PosterWall<Item, ID: Hashable, Tile: View>: View {
     let items: [Item]
     let id: KeyPath<Item, ID>
@@ -10,36 +10,39 @@ struct PosterWall<Item, ID: Hashable, Tile: View>: View {
     /// The large tile grows until the wall is at least this tall, so a few titles don't leave the
     /// rest of the screen black.
     var fillHeight: CGFloat = 0
+    /// On an iPad or a Mac.
+    var isWide = false
     /// The tile for an item at a size; `isLead` is the large one.
     @ViewBuilder let tile: (_ item: Item, _ size: CGSize, _ isLead: Bool) -> Tile
 
     private let gap: CGFloat = 2
 
-    /// The items in columns: all but the large one, and but the last when it would be alone in
-    /// its row.
-    private var paired: ArraySlice<Item> {
-        let rest = items.dropFirst()
-        return rest.count.isMultiple(of: 2) ? rest : rest.dropLast()
-    }
+    private var columns: Int { isWide ? max(Int(width / 230), 3) : 2 }
+
+    /// The last item, when it would be alone in the row of an iPhone's two columns: it gets that row to
+    /// itself. A strip of a poster across an iPad would show little of it.
+    private var single: Item? { !isWide && items.count > 1 && items.count.isMultiple(of: 2) ? items.last : nil }
+
+    /// The items in columns.
+    private var inColumns: ArraySlice<Item> { single == nil ? items.dropFirst() : items.dropFirst().dropLast() }
 
     var body: some View {
         VStack(spacing: gap) {
             if let lead = items.first {
-                tile(lead, CGSize(width: width, height: Self.leadHeight(count: items.count, width: width, gap: gap, fillHeight: fillHeight)), true)
+                tile(lead, CGSize(width: width, height: Self.leadHeight(count: items.count, width: width, gap: gap, fillHeight: fillHeight, columns: columns)), true)
             }
             HStack(alignment: .top, spacing: gap) {
-                column(0)
-                column(1)
+                ForEach(0..<columns, id: \.self) { column($0) }
             }
-            if items.count > 1, items.count.isMultiple(of: 2), let last = items.last {
-                tile(last, CGSize(width: width, height: width * Self.wideRatio), false)
+            if let single {
+                tile(single, CGSize(width: width, height: width * Self.wideRatio), false)
             }
         }
     }
 
     private func column(_ column: Int) -> some View {
-        let columnWidth = (width - gap) / 2
-        let rows = Array(paired.enumerated().filter { $0.offset % 2 == column }.map(\.element).enumerated())
+        let columnWidth = (width - gap * CGFloat(columns - 1)) / CGFloat(columns)
+        let rows = Array(inColumns.enumerated().filter { $0.offset % columns == column }.map(\.element).enumerated())
         return LazyVStack(spacing: gap) {
             ForEach(rows, id: (\(offset: Int, element: Item).element).appending(path: id)) { row, item in
                 let ratio = Self.ratio(row: row, column: column, rows: rows.count)
@@ -52,12 +55,13 @@ struct PosterWall<Item, ID: Hashable, Tile: View>: View {
     /// The last tile's height for its width, when it fills a row by itself.
     nonisolated private static var wideRatio: CGFloat { 0.62 }
 
-    nonisolated static func leadHeight(count: Int, width: CGFloat, gap: CGFloat, fillHeight: CGFloat) -> CGFloat {
-        let rows = max(count - 1, 0) / 2
-        let columnWidth = (width - gap) / 2
+    nonisolated static func leadHeight(count: Int, width: CGFloat, gap: CGFloat, fillHeight: CGFloat, columns: Int = 2) -> CGFloat {
+        let isWide = columns > 2
+        let rows = isWide ? (max(count - 1, 0) + columns - 1) / columns : max(count - 1, 0) / 2
+        let columnWidth = (width - gap * CGFloat(columns - 1)) / CGFloat(columns)
         var rest = (0..<rows).reduce(CGFloat(0)) { $0 + columnWidth * ratio(row: $1, column: 0, rows: rows) + gap }
-        if count > 1, count.isMultiple(of: 2) { rest += width * wideRatio + gap }
-        return max(width * 1.12, fillHeight - rest)
+        if !isWide, count > 1, count.isMultiple(of: 2) { rest += width * wideRatio + gap }
+        return max(width * (isWide ? 0.45 : 1.12), fillHeight - rest)
     }
 
     /// A tile's height for its width. The columns take turns being taller, so their edges never
@@ -74,6 +78,10 @@ struct PosterWallTile: View {
     let title: String
     let imageURL: String
     var tvdbID: (id: Int, provider: ProviderType)?
+    /// Set on an iPad and a Mac, whose large tile is wide: the title and the picture known for it.
+    var isWide = false
+    var media: Media?
+    var wideURL: String?
     let size: CGSize
     let isLead: Bool
     /// "Ep 3 of 12", "12 episodes".
@@ -111,7 +119,9 @@ struct PosterWallTile: View {
     private var shade: Color { isLead ? tint.shade : .black }
 
     @ViewBuilder private var poster: some View {
-        if isLead {
+        if isLead, isWide {
+            WideArtwork(imageURL: imageURL, wideURL: wideURL, media: media, tint: $tint)
+        } else if isLead {
             FullScreenArtwork(imageURL: imageURL,
                               tvdbID: tvdbID,
                               tint: $tint)
@@ -125,10 +135,11 @@ struct PosterWallTile: View {
             HStack(alignment: .bottom, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(title)
-                        .font(.system(size: 34, weight: .heavy))
-                        .tracking(-0.9)
+                        .font(.system(size: isWide ? 56 : 34, weight: .heavy))
+                        .tracking(isWide ? -1.8 : -0.9)
                         .lineLimit(2)
                         .minimumScaleFactor(0.6)
+                        .multilineTextAlignment(.leading)
                         .foregroundStyle(.white)
                     Text(progressText)
                         .font(.system(size: 16, weight: .semibold))
@@ -168,6 +179,7 @@ struct PosterWallTile: View {
     }
 }
 
+#if os(iOS)
 /// A full-screen page's name, large at the bar's left with no glass behind it.
 struct BareBarTitle: ViewModifier {
     let title: LocalizedStringKey
@@ -194,6 +206,7 @@ struct BareBarTitle: ViewModifier {
             .accessibilityAddTraits(.isHeader)
     }
 }
+#endif
 
 /// The search field in a wall's header. Takes the keyboard as it appears.
 struct WallSearchField: View {
@@ -246,7 +259,8 @@ extension View {
                 // Settings starts below the clock, the show pages behind it.
                 let top = geo.frame(in: .global).minY
                 HeaderBlur()
-                    .frame(height: max(HeaderBlur.windowTopInset, top) + HeaderBlur.fade)
+                    // A Mac's pages start at the top of the window, whose toolbar is the safe area.
+                    .frame(height: max(HeaderBlur.windowTopInset, top, geo.safeAreaInsets.top) + HeaderBlur.fade)
                     .offset(y: -top)
             }
             .opacity(isShown ? 1 : 0)

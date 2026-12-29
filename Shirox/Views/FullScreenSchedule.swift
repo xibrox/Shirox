@@ -1,7 +1,7 @@
 import SwiftUI
 
-#if os(iOS)
-/// The week's schedule on an iPhone, in the full-screen Home's look: the days as words along the
+#if !os(tvOS)
+/// The week's schedule in the full-screen Home's look: the days as words along the
 /// top, the next broadcast large, and the day's others as bands of artwork under it.
 struct FullScreenSchedule: View {
     let days: [(date: Date, episodes: [AiringEpisode])]
@@ -10,6 +10,10 @@ struct FullScreenSchedule: View {
     let onRefresh: @Sendable () async -> Void
 
     @State private var isScrolled = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    /// An iPad or a Mac: the day's others stand two or three to a row.
+    private var isWide: Bool { DetailLayoutSetting.usesCinematic(enabled: true, horizontalSizeClass: horizontalSizeClass) }
 
     private var current: (date: Date, episodes: [AiringEpisode])? {
         days.first { $0.date == selectedDay } ?? UpcomingCalendarViewModel.opening(days)
@@ -24,11 +28,13 @@ struct FullScreenSchedule: View {
                         let covered = current.episodes.count == 1 ? geo.safeAreaInsets.bottom + 2 : 0
                         ScheduleLink(entry: lead) {
                             ScheduleLead(entry: lead, status: status(lead), size: CGSize(width: geo.size.width, height: leadHeight(in: geo, others: current.episodes.count - 1) + covered),
-                                         coveredHeight: covered)
+                                         isWide: isWide, coveredHeight: covered)
                         }
                         .padding(.bottom, -covered)
-                        ForEach(current.episodes.filter { $0.id != lead.id }) { entry in
-                            ScheduleLink(entry: entry) { ScheduleBand(entry: entry, status: status(entry)) }
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: columns(in: geo, others: current.episodes.count - 1)), spacing: 2) {
+                            ForEach(current.episodes.filter { $0.id != lead.id }) { entry in
+                                ScheduleLink(entry: entry) { ScheduleBand(entry: entry, status: status(entry)) }
+                            }
                         }
                     }
                 }
@@ -37,7 +43,7 @@ struct FullScreenSchedule: View {
             }
             .hideScrollEdgeEffect()
             .gooeyRefreshable(action: onRefresh)
-            .ignoresSafeArea()
+            .ignoresSafeArea(edges: isWide ? .vertical : .all)
             // Another day starts from its top.
             .id(current?.date)
             .transition(.opacity)
@@ -52,13 +58,17 @@ struct FullScreenSchedule: View {
 
     /// Tall enough that a quiet day still reaches down to the tab bar.
     private func leadHeight(in geo: GeometryProxy, others: Int) -> CGFloat {
-        max(geo.size.width * 1.18,
-            geo.safeAreaInsets.top + geo.size.height - CGFloat(others) * (ScheduleBand.height + 2))
+        let columns = columns(in: geo, others: others)
+        let rows = (others + columns - 1) / columns
+        return max(geo.size.width * (isWide ? 0.45 : 1.18),
+                   geo.safeAreaInsets.top + geo.size.height - CGFloat(rows) * (ScheduleBand.height + 2))
+    }
+
+    private func columns(in geo: GeometryProxy, others: Int) -> Int {
+        isWide ? min(max(Int(geo.size.width / 420), 2), max(others, 1)) : 1
     }
 }
-#endif
 
-#if !os(tvOS)
 /// The week's days as words along the top.
 private struct ScheduleDayTabs: View {
     let days: [(date: Date, episodes: [AiringEpisode])]
@@ -100,40 +110,35 @@ private struct ScheduleDayTabs: View {
     }
 }
 
-#endif
-
-#if os(iOS)
-/// The calendar on an iPhone, with the picked day's broadcasts as bands of artwork under it, all on
-/// a blur of that day's poster.
+/// The calendar in that design, with the picked day's broadcasts as bands of artwork under it, or
+/// beside it on an iPad and a Mac, all on a blur of that day's poster.
 struct FullScreenScheduleCalendar: View {
     @ObservedObject var vm: UpcomingCalendarViewModel
     @Binding var selectedDay: Date?
     let onRefresh: @Sendable () async -> Void
 
     @State private var isScrolled = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var isWide: Bool { DetailLayoutSetting.usesCinematic(enabled: true, horizontalSizeClass: horizontalSizeClass) }
 
     var body: some View {
         let day = vm.calendarDay(selectedDay)
         let entries = vm.days.first { $0.date == day }?.episodes ?? []
         GeometryReader { geo in
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    ScheduleCalendar(days: UpcomingCalendarViewModel.calendarDays(), episodes: vm.episodesByDay, selected: day,
-                                     status: vm.status, highlight: vm.highlight) { picked in
-                        withAnimation(.easeInOut(duration: 0.25)) { selectedDay = picked }
-                    }
-                    .padding(.horizontal, 14)
-                    ScheduleDayHeading(day: day, count: entries.count)
-                        .padding(.horizontal, FullScreenMetrics.margin)
-                        .padding(.top, 24)
-                        .padding(.bottom, 10)
-                    if entries.isEmpty {
-                        ScheduleDayStatus(vm: vm, day: day)
-                            .frame(maxWidth: .infinity)
-                            .padding(.horizontal, FullScreenMetrics.margin)
-                    }
-                    ForEach(entries) { entry in
-                        ScheduleLink(entry: entry) { ScheduleBand(entry: entry, status: vm.status(entry)) }
+                Group {
+                    if isWide {
+                        HStack(alignment: .top, spacing: 20) {
+                            calendar(selected: day)
+                                .frame(width: min(geo.size.width * 0.45, 640))
+                            LazyVStack(alignment: .leading, spacing: 2) { broadcasts(entries, on: day) }
+                        }
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            calendar(selected: day)
+                            broadcasts(entries, on: day)
+                        }
                     }
                 }
                 .foregroundStyle(.white)
@@ -143,7 +148,7 @@ struct FullScreenScheduleCalendar: View {
             }
             .hideScrollEdgeEffect()
             .gooeyRefreshable(action: onRefresh)
-            .ignoresSafeArea()
+            .ignoresSafeArea(edges: isWide ? .vertical : .all)
             .overlay(alignment: .top) {
                 HeaderBlur(tint: .black.opacity(0.25))
                     .frame(height: geo.safeAreaInsets.top + HeaderBlur.fade)
@@ -156,11 +161,32 @@ struct FullScreenScheduleCalendar: View {
         .background(ArtworkGround(imageURL: vm.highlight(entries).map(ScheduleBand.posterURL) ?? ""))
         .environment(\.colorScheme, .dark)
     }
+
+    private func calendar(selected day: Date) -> some View {
+        ScheduleCalendar(days: UpcomingCalendarViewModel.calendarDays(), episodes: vm.episodesByDay, selected: day,
+                         status: vm.status, highlight: vm.highlight) { picked in
+            withAnimation(.easeInOut(duration: 0.25)) { selectedDay = picked }
+        }
+        .padding(.horizontal, 14)
+    }
+
+    @ViewBuilder
+    private func broadcasts(_ entries: [AiringEpisode], on day: Date) -> some View {
+        ScheduleDayHeading(day: day, count: entries.count)
+            .padding(.horizontal, FullScreenMetrics.margin)
+            .padding(.top, isWide ? 0 : 24)
+            .padding(.bottom, 10)
+        if entries.isEmpty {
+            ScheduleDayStatus(vm: vm, day: day)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, FullScreenMetrics.margin)
+        }
+        ForEach(entries) { entry in
+            ScheduleLink(entry: entry) { ScheduleBand(entry: entry, status: vm.status(entry)) }
+        }
+    }
 }
 
-#endif
-
-#if !os(tvOS)
 /// The schedule on an iPad and a Mac, built like Home: the day's next broadcast over its artwork,
 /// then the calendar beside the picked day's broadcasts, or the week's days over them.
 struct WideSchedule: View {
@@ -260,23 +286,19 @@ private struct ScheduleLink<Label: View>: View {
     }
 }
 
-#endif
-
-#if os(iOS)
 /// The day's next broadcast.
 private struct ScheduleLead: View {
     let entry: AiringEpisode
     let status: MediaListStatus?
     let size: CGSize
+    var isWide = false
     /// How much of its bottom is under the tab bar.
     var coveredHeight: CGFloat = 0
 
     @State private var tint = ArtworkTint.neutral
 
     var body: some View {
-        FullScreenArtwork(imageURL: ScheduleBand.posterURL(entry),
-                          tvdbID: entry.media.usesTVDBArtwork ? (entry.media.id, entry.media.provider) : nil,
-                          tint: $tint)
+        artwork
             .frame(width: size.width, height: size.height)
             .overlay {
                 LinearGradient(stops: [.init(color: tint.shade.opacity(0), location: 0.4),
@@ -297,8 +319,8 @@ private struct ScheduleLead: View {
                         .foregroundStyle(tint.accent)
                     }
                     Text(entry.media.title.displayTitle)
-                        .font(.system(size: 34, weight: .heavy))
-                        .tracking(-0.9)
+                        .font(.system(size: isWide ? 56 : 34, weight: .heavy))
+                        .tracking(isWide ? -1.8 : -0.9)
                         .lineLimit(2)
                         .minimumScaleFactor(0.6)
                         .multilineTextAlignment(.leading)
@@ -316,11 +338,18 @@ private struct ScheduleLead: View {
             .contentShape(Rectangle())
             .accessibilityElement(children: .combine)
     }
+
+    @ViewBuilder private var artwork: some View {
+        if isWide {
+            WideArtwork(imageURL: ScheduleBand.posterURL(entry), media: entry.media, tint: $tint)
+        } else {
+            FullScreenArtwork(imageURL: ScheduleBand.posterURL(entry),
+                              tvdbID: entry.media.usesTVDBArtwork ? (entry.media.id, entry.media.provider) : nil,
+                              tint: $tint)
+        }
+    }
 }
 
-#endif
-
-#if !os(tvOS)
 /// One of the day's other broadcasts: its time large at the left, over its artwork.
 private struct ScheduleBand: View {
     static let height: CGFloat = 116

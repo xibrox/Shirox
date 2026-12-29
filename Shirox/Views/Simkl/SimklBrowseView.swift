@@ -76,7 +76,8 @@ final class SimklBrowseViewModel: ObservableObject {
         }
         isLoading = true
         errorMessage = nil
-        defer { isLoading = false }
+        // Not under a newer list that replaced this one while it loaded.
+        defer { if !Task.isCancelled { isLoading = false } }
         do {
             let raw = try await SimklFeedStore.shared.items(list, full: true)
             let prepared = await SimklDiscoverMedia.prepare(list, raw)
@@ -166,29 +167,46 @@ struct SimklBrowseView: View {
         }
     }
 
+    private func listPicker(_ kind: MediaKind) -> some View {
+        Picker("library.list", selection: Binding(get: { vm.list(for: kind) }, set: { vm.choose($0) })) {
+            ForEach(SimklBrowse.lists(for: kind).filter { SimklAuthManager.shared.isLoggedIn || !$0.needsToken }, id: \.self) { list in
+                Text(list.title).tag(list)
+            }
+        }
+        // The menu's own rows, not a menu in it.
+        .pickerStyle(.inline)
+        .labelsHidden()
+    }
+
     private var filters: some View {
         let kind = discovery.simklKind
         return VStack(alignment: .leading, spacing: 10) {
             // The heading is the menu: every list Home has for the kind, and the three trending periods.
-            Menu {
-                Picker("library.list", selection: Binding(get: { vm.list(for: kind) }, set: { vm.choose($0) })) {
-                    ForEach(SimklBrowse.lists(for: kind).filter { SimklAuthManager.shared.isLoggedIn || !$0.needsToken }, id: \.self) { list in
-                        Text(list.title).tag(list)
+            if isFullScreen {
+                VStack(alignment: .leading, spacing: 0) {
+                    WallListMenu(name: vm.list(for: kind).title) { listPicker(kind) }
+                    HStack(spacing: 24) {
+                        ForEach(MediaKind.simklKinds, id: \.self) { choice in
+                            WallKindButton(title: choice.simklKindTitle, isSelected: choice == kind) { discovery.simklKind = choice }
+                        }
                     }
                 }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(vm.list(for: kind).title)
-                        .font(.title3.weight(.bold))
-                    IconView("chevron.down")
-                        .font(.caption.weight(.bold))
+                .cardGridMargin()
+            } else {
+                Menu { listPicker(kind) } label: {
+                    HStack(spacing: 6) {
+                        Text(vm.list(for: kind).title)
+                            .font(.title3.weight(.bold))
+                        IconView("chevron.down")
+                            .font(.caption.weight(.bold))
+                    }
+                    .foregroundStyle(.primary)
                 }
-                .foregroundStyle(.primary)
-            }
-            .padding(.horizontal, 16)
+                .cardGridMargin()
 
-            SimklKindPicker(kind: $discovery.simklKind)
-                .padding(.horizontal, 16)
+                SimklKindPicker(kind: $discovery.simklKind)
+                    .cardGridMargin()
+            }
 
             if !vm.genres.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -198,7 +216,7 @@ struct SimklBrowseView: View {
                             FilterChip(title: name, selected: vm.genre == name) { vm.choose(genre: name) }
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .cardGridMargin()
                 }
             }
         }

@@ -15,6 +15,7 @@ struct GeneralSettingsView: View {
     @AppStorage(DetailLayoutSetting.cinematicKey) private var cinematicDetailLayout = true
     @AppStorage(DetailLayoutSetting.cinematicHomeKey) private var cinematicHomeLayout = true
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @AppStorage(DetailLayoutSetting.fullScreenWideKey) private var fullScreenWide = false
     @AppStorage(SearchViewModel.searchesTrackerKey) private var searchesTracker = false
     @AppStorage(ProviderMenuStyle.key) private var providerMenuStyle = ProviderMenuStyle.iconAndName
     #if os(iOS) && !targetEnvironment(macCatalyst)
@@ -125,7 +126,7 @@ struct GeneralSettingsView: View {
 
             if DetailLayoutSetting.isOffered {
                 Section {
-                    Toggle("settings.full_screen_design", isOn: $fullScreenLayout)
+                    Toggle("settings.full_screen_design", isOn: $fullScreenWide.animation())
                         .switchTint()
                 } header: {
                     Text("settings.layout")
@@ -133,13 +134,16 @@ struct GeneralSettingsView: View {
                     Text("settings.wide_design_note")
                 }
 
-                Section {
-                    Toggle("settings.cinematic_home", isOn: $cinematicHomeLayout)
-                        .switchTint()
-                    Toggle("settings.cinematic_detail_pages", isOn: $cinematicDetailLayout)
-                        .switchTint()
-                } footer: {
-                    Text("settings.cinematic_note")
+                // They're about the design it replaces.
+                if !fullScreenWide {
+                    Section {
+                        Toggle("settings.cinematic_home", isOn: $cinematicHomeLayout)
+                            .switchTint()
+                        Toggle("settings.cinematic_detail_pages", isOn: $cinematicDetailLayout)
+                            .switchTint()
+                    } footer: {
+                        Text("settings.cinematic_note")
+                    }
                 }
             }
 

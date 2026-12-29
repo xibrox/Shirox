@@ -104985,85 +104985,85 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Artwork füllt Bibliothek, Downloads, Suche, Kalender und Profile sowie die Seiten von Modulen, Manga, Simkl und Jellyfin. Schalte es aus, um zum alten Design zurückzukehren."
+            "value" : "Ein Titel füllt die ganze Seite wie auf dem iPhone: auf der Startseite, in der Bibliothek, bei den Downloads und auf den Serienseiten. Schalte es aus, dann sind alle Seiten wie die Startseite mit Reihen aufgebaut."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Artwork fills the Library, Downloads, Search, Upcoming and profiles, and the pages of modules, manga, Simkl and Jellyfin. Turn it off to go back to the old design."
+            "value" : "One title fills the page, as on an iPhone: on Home, in the Library and Downloads, and on show pages. Turn it off and every page is built like Home with its rows."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las ilustraciones llenan la biblioteca, las descargas, la búsqueda, los próximos estrenos y los perfiles, y las páginas de módulos, manga, Simkl y Jellyfin. Desactívalo para volver al diseño anterior."
+            "value" : "Un título llena la página, como en el iPhone: en Inicio, la biblioteca, las descargas y las páginas de las series. Desactívalo y todas las páginas se verán como Inicio con sus filas."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les illustrations remplissent la bibliothèque, les téléchargements, la recherche, les prochaines sorties et les profils, ainsi que les pages des modules, mangas, Simkl et Jellyfin. Désactivez-le pour revenir à l’ancien design."
+            "value" : "Un titre remplit la page, comme sur iPhone : sur l’accueil, dans la bibliothèque et les téléchargements, et sur les pages des séries. Désactivez-le et chaque page ressemble à l’accueil avec ses rangées."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gambar memenuhi Pustaka, Unduhan, Pencarian, jadwal tayang, dan profil, serta halaman modul, manga, Simkl, dan Jellyfin. Matikan untuk kembali ke desain lama."
+            "value" : "Satu judul memenuhi halaman, seperti di iPhone: di Beranda, Pustaka, Unduhan, dan halaman serial. Matikan agar setiap halaman ditata seperti Beranda dengan barisnya."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le immagini riempiono la libreria, i download, la ricerca, le prossime uscite e i profili, e le pagine di moduli, manga, Simkl e Jellyfin. Disattivalo per tornare al vecchio design."
+            "value" : "Un titolo riempie la pagina, come su iPhone: nella Home, nella libreria, nei download e nelle pagine delle serie. Disattivalo e ogni pagina sarà come la Home con le sue righe."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ライブラリ、ダウンロード、検索、放送予定、プロフィール、そしてモジュール、漫画、Simkl、Jellyfinのページにアートワークを大きく表示します。オフにすると以前のデザインに戻ります。"
+            "value" : "iPhoneと同じように、1つの作品がページ全体に表示されます（ホーム、ライブラリ、ダウンロード、作品ページ）。オフにすると、すべてのページが列の並ぶホームと同じ見た目になります。"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Grafika wypełnia bibliotekę, pobrane, wyszukiwanie, nadchodzące premiery i profile oraz strony modułów, mangi, Simkl i Jellyfin. Wyłącz, aby wrócić do starego wyglądu."
+            "value" : "Jeden tytuł wypełnia stronę, jak na iPhonie: na stronie głównej, w bibliotece, w pobranych i na stronach serii. Wyłącz, a każda strona będzie wyglądać jak strona główna z rzędami."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As artes preenchem a biblioteca, os downloads, a busca, os próximos lançamentos e os perfis, além das páginas de módulos, mangás, Simkl e Jellyfin. Desative para voltar ao design antigo."
+            "value" : "Um título preenche a página, como no iPhone: no Início, na biblioteca, nos downloads e nas páginas das séries. Desative e todas as páginas ficam como o Início, com suas fileiras."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Обложки заполняют библиотеку, загрузки, поиск, календарь выхода и профили, а также страницы модулей, манги, Simkl и Jellyfin. Выключите, чтобы вернуть старый дизайн."
+            "value" : "Один тайтл заполняет всю страницу, как на iPhone: на главной, в библиотеке, загрузках и на страницах сериалов. Выключите, и все страницы будут выглядеть как главная с рядами."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ภาพประกอบจะเต็มหน้าคลัง ดาวน์โหลด ค้นหา กำหนดฉาย และโปรไฟล์ รวมถึงหน้าของโมดูล มังงะ Simkl และ Jellyfin ปิดเพื่อกลับไปใช้ดีไซน์เดิม"
+            "value" : "เรื่องเดียวแสดงเต็มหน้าเหมือนบน iPhone ทั้งในหน้าแรก คลัง ดาวน์โหลด และหน้าของแต่ละเรื่อง ปิดเพื่อให้ทุกหน้าจัดแบบหน้าแรกที่มีเป็นแถว"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Görseller kitaplığı, indirilenleri, aramayı, yayın takvimini ve profilleri, ayrıca modül, manga, Simkl ve Jellyfin sayfalarını kaplar. Eski tasarıma dönmek için kapat."
+            "value" : "iPhone’daki gibi tek bir yapım sayfayı kaplar: Ana Sayfa’da, kitaplıkta, indirilenlerde ve dizi sayfalarında. Kapatırsan her sayfa, sıralarıyla Ana Sayfa gibi görünür."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hình ảnh phủ kín thư viện, nội dung tải về, tìm kiếm, lịch phát sóng và hồ sơ, cùng các trang của mô-đun, manga, Simkl và Jellyfin. Tắt để trở lại thiết kế cũ."
+            "value" : "Một tựa phim lấp đầy trang như trên iPhone: ở Trang chủ, thư viện, mục tải về và trang phim. Tắt đi thì mọi trang sẽ được bố trí như Trang chủ với các hàng."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "图片将铺满资料库、下载、搜索、放送日程和个人资料，以及模块、漫画、Simkl 和 Jellyfin 的页面。关闭即可恢复旧版设计。"
+            "value" : "与 iPhone 一样，一部作品铺满整个页面：包括主页、资料库、下载和作品页面。关闭后，所有页面都采用主页那样的分行布局。"
           }
         }
       }

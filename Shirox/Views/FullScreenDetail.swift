@@ -1,9 +1,9 @@
 import SwiftUI
 
 #if !os(tvOS)
-/// A show's or manga's page in the new design. On an iPhone the artwork covers most of the first
-/// screen, fading into a ground of its own colour with the buttons and tabs on it; on an iPad and a
-/// Mac it fills the window, as on Home.
+/// A show's or manga's page over its artwork. In the full-screen design that covers most of the first
+/// screen, fading into a ground of its own colour with the buttons and tabs on it; otherwise, on an iPad
+/// and a Mac, it fills the window, as on Home.
 struct FullScreenDetail<Actions: View, Content: View>: View {
     let title: String
     /// Short facts under the title: "82%", "Finished", "2026".
@@ -27,21 +27,21 @@ struct FullScreenDetail<Actions: View, Content: View>: View {
     @State private var tint = ArtworkTint.neutral
     @State private var isScrolled = false
     @State private var leadingInset: CGFloat = 0
+    @AppStorage(DetailLayoutSetting.fullScreenWideKey) private var fullScreenWide = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
-        #if os(iOS)
-        if DetailLayoutSetting.usesFullScreen(enabled: true, horizontalSizeClass: horizontalSizeClass) {
-            phonePage
+        if DetailLayoutSetting.usesFullScreen(enabled: true, wide: fullScreenWide, horizontalSizeClass: horizontalSizeClass) {
+            fullScreenPage
         } else {
             widePage
         }
-        #else
-        widePage
-        #endif
     }
 
-    // MARK: - iPad and Mac
+    /// An iPad or a Mac.
+    private var isWide: Bool { DetailLayoutSetting.usesCinematic(enabled: true, horizontalSizeClass: horizontalSizeClass) }
+
+    // MARK: - Like Home
 
     private var widePage: some View {
         CinematicPage(leadingInset: leadingInset, heroFraction: 0.55) {
@@ -96,29 +96,35 @@ struct FullScreenDetail<Actions: View, Content: View>: View {
         .padding(.top, 100)
     }
 
-    #if os(iOS)
-    // MARK: - iPhone
+    // MARK: - Full screen
 
-    private var phonePage: some View {
+    private var fullScreenPage: some View {
         GeometryReader { geo in
-            let height = (geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom) * 0.64
+            let height = (geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom) * (isWide ? 0.7 : 0.64)
+            // The artwork runs under a sidebar, the text beside it.
+            let leading = geo.safeAreaInsets.leading
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     ZStack(alignment: .bottomLeading) {
-                        artwork(height: height)
+                        // Upright, a poster fits the page better.
+                        artwork(height: height, isLandscape: isWide && geo.size.width > geo.size.height)
                         heading
+                            .frame(maxWidth: isWide ? 760 : .infinity, alignment: .leading)
                             .padding(.horizontal, FullScreenMetrics.margin)
+                            .padding(.leading, leading)
                     }
                     VStack(alignment: .leading, spacing: 18) {
                         actions()
+                            .frame(maxWidth: isWide ? 460 : .infinity, alignment: .leading)
                             .padding(.horizontal, FullScreenMetrics.margin)
                         content()
                     }
+                    .padding(.leading, leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 18)
                     .padding(.bottom, geo.safeAreaInsets.bottom + 32)
                 }
-                .frame(width: geo.size.width)
+                .frame(width: geo.size.width + leading)
                 .reportsScrolled(past: 40, to: $isScrolled)
             }
             .coordinateSpace(name: space)
@@ -132,11 +138,17 @@ struct FullScreenDetail<Actions: View, Content: View>: View {
         .environment(\.artworkTint, tint)
     }
 
-    private func artwork(height: CGFloat) -> some View {
+    private func artwork(height: CGFloat, isLandscape: Bool) -> some View {
         GeometryReader { proxy in
             // Stretches by the whole pull, which moves the page down: any less leaves a gap above.
             let pull = max(proxy.frame(in: .named(space)).minY, 0)
-            FullScreenArtwork(imageURL: imageURL, tvdbID: tvdbID, tint: $tint)
+            Group {
+                if isLandscape {
+                    WideArtwork(imageURL: imageURL, wideURL: wideImageURL, media: media, tint: $tint)
+                } else {
+                    FullScreenArtwork(imageURL: imageURL, tvdbID: tvdbID, tint: $tint)
+                }
+            }
                 .frame(width: proxy.size.width, height: height + pull)
                 .overlay {
                     LinearGradient(stops: [.init(color: tint.shade.opacity(0), location: 0.35),
@@ -158,8 +170,8 @@ struct FullScreenDetail<Actions: View, Content: View>: View {
     private var heading: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.system(size: 38, weight: .heavy))
-                .tracking(-1.1)
+                .font(.system(size: isWide ? 60 : 38, weight: .heavy))
+                .tracking(isWide ? -1.9 : -1.1)
                 .lineLimit(3)
                 .minimumScaleFactor(0.6)
                 .foregroundStyle(.white)
@@ -179,7 +191,7 @@ struct FullScreenDetail<Actions: View, Content: View>: View {
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(.white.opacity(0.85))
                         .lineSpacing(2)
-                        .lineLimit(2)
+                        .lineLimit(isWide ? 3 : 2)
                         .copyDescriptionContextMenu(synopsis)
                     if let onMore {
                         Button(action: onMore) {
@@ -195,7 +207,6 @@ struct FullScreenDetail<Actions: View, Content: View>: View {
             }
         }
     }
-    #endif
 }
 
 enum FullScreenMetrics {
