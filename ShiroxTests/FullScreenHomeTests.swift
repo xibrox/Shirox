@@ -59,5 +59,14 @@ final class FullScreenHomeTests: XCTestCase {
         XCTAssertEqual(Wall.leadHeight(count: 3, width: 1_008, gap: 2, fillHeight: 1_000, columns: 5), 1_000 - 200 * 1.36 - 2, accuracy: 0.001)
         XCTAssertEqual(Wall.leadHeight(count: 40, width: 1_008, gap: 2, fillHeight: 1_000, columns: 5), 1_008 * 0.45, accuracy: 0.001)
     }
+
+    func testOnlyTheNextListSlidesIn() {
+        let ids = ["watching", "trending", "season"]
+        XCTAssertTrue(ids.areBeside("season", "trending"))
+        XCTAssertTrue(ids.areBeside("watching", "trending"))
+        XCTAssertFalse(ids.areBeside("watching", "season"))
+        XCTAssertFalse(ids.areBeside("watching", "watching"))
+        XCTAssertFalse(ids.areBeside("watching", "gone"))
+    }
 }
 #endif

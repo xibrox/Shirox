@@ -281,6 +281,14 @@ extension View {
     }
 }
 
+extension Binding {
+    /// Whether the set holds `element`: which of several pages are scrolled, for one of them.
+    func contains<Element>(_ element: Element) -> Binding<Bool> where Value == Set<Element> {
+        Binding<Bool>(get: { wrappedValue.contains(element) },
+                      set: { if $0 { wrappedValue.insert(element) } else { wrappedValue.remove(element) } })
+    }
+}
+
 private struct WallScrolledKey: PreferenceKey {
     static let defaultValue = false
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }

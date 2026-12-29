@@ -2,7 +2,7 @@ import SwiftUI
 
 #if !os(tvOS)
 /// Home in the full-screen design: one title fills the screen, a swipe up or down brings the next, and
-/// the tabs along the top switch between Continue Watching and the source's lists.
+/// the tabs along the top, or a swipe sideways, switch between Continue Watching and the source's lists.
 struct FullScreenHome: View {
     /// One tab.
     struct Section: Identifiable {
@@ -42,13 +42,12 @@ struct FullScreenHome: View {
     /// The tab picked. nil until one is: the source's first list then, after Continue Watching and
     /// Jellyfin.
     @State private var pickedID: String?
-    @State private var pageIndex = 0
+    /// The title each tab is at.
+    @State private var pageIndexes: [String: Int] = [:]
     /// The manga whose chapters are being fetched.
     @State private var loadingReading: String?
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-
-    private static let space = "fullScreenHome"
 
     /// An iPad or a Mac.
     private var isWide: Bool { DetailLayoutSetting.usesCinematic(enabled: true, horizontalSizeClass: horizontalSizeClass) }
@@ -65,16 +64,11 @@ struct FullScreenHome: View {
             ZStack(alignment: .top) {
                 Color.black
                 if let current {
-                    Group {
-                        if current.isList {
-                            list(of: current, size: size, insets: insets)
-                        } else {
-                            pages(of: current, size: size, insets: insets)
+                    SidewaysPager(ids: sections.map(\.id), selection: Binding(get: { current.id }, set: { pickedID = $0 }), size: size) { id in
+                        if let section = sections.first(where: { $0.id == id }) {
+                            content(of: section, size: size, insets: insets)
                         }
                     }
-                        // A list of its own per tab, so each opens on its first title.
-                        .id(current.id)
-                        .transition(.opacity)
                 }
                 topShade(height: insets.top + (isWide ? 150 : 90))
                 tabs
@@ -82,7 +76,7 @@ struct FullScreenHome: View {
                     // Clear of the sidebar, which the artwork runs under.
                     .padding(.leading, insets.leading)
                 if let current, !current.isList, current.pages.count > 1 {
-                    PageMarks(count: current.pages.count, index: pageIndex)
+                    PageMarks(count: current.pages.count, index: min(pageIndexes[current.id] ?? 0, current.pages.count - 1))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                         .padding(.trailing, 8)
                 }
@@ -94,6 +88,15 @@ struct FullScreenHome: View {
     }
 
     // MARK: Pages
+
+    @ViewBuilder
+    private func content(of section: Section, size: CGSize, insets: EdgeInsets) -> some View {
+        if section.isList {
+            list(of: section, size: size, insets: insets)
+        } else {
+            pages(of: section, size: size, insets: insets)
+        }
+    }
 
     private func list(of section: Section, size: CGSize, insets: EdgeInsets) -> some View {
         ScrollView(showsIndicators: false) {
@@ -147,14 +150,14 @@ struct FullScreenHome: View {
                 GeometryReader { geo in
                     Color.clear.preference(
                         key: PageIndexKey.self,
-                        value: Self.pageIndex(offset: -geo.frame(in: .named(Self.space)).minY,
+                        value: Self.pageIndex(offset: -geo.frame(in: .named(section.id)).minY,
                                               pageHeight: size.height, count: section.pages.count))
                 }
             }
         }
         .modifier(PagedScroll())
-        .coordinateSpace(name: Self.space)
-        .onPreferenceChange(PageIndexKey.self) { pageIndex = $0 }
+        .coordinateSpace(name: section.id)
+        .onPreferenceChange(PageIndexKey.self) { pageIndexes[section.id] = $0 }
         .hideScrollEdgeEffect()
         .gooeyRefreshable(action: onRefresh)
     }
@@ -237,8 +240,7 @@ struct FullScreenHome: View {
     private func tab(_ section: Section) -> some View {
         let isOn = section.id == current?.id
         return Button {
-            pageIndex = 0
-            withAnimation(.easeInOut(duration: 0.25)) { pickedID = section.id }
+            withAnimation(.easeInOut(duration: 0.3)) { pickedID = section.id }
         } label: {
             Text(section.title)
                 .font(.system(size: 17, weight: .bold))

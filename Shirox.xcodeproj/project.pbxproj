@@ -439,6 +439,7 @@
 		1425CBF152B8860BD6A7DBC0 /* SeasonEpisodesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E8E224E054C3FE4471B28D0 /* SeasonEpisodesTests.swift */; };
 		142FD17B4EC3BD021DEF20A0 /* SearchBrowseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C581970F3C23C369DD7CA074 /* SearchBrowseView.swift */; };
 		14A4A2EEF853606FFD9C21CF /* IconPacks.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5CE84DABC1229C256656877 /* IconPacks.swift */; };
+		154999C92AC2969C1F9EA79E /* SidewaysPager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 682C18B4E4B44229BB33D7D9 /* SidewaysPager.swift */; };
 		159BCA6771C05616FBDDDD19 /* SimklTitleCopyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BAC68F157DEEEEE58FE6F13 /* SimklTitleCopyTests.swift */; };
 		169B41F8E7B00425FE1C1F11 /* ModuleFileImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC5CE21A10CD16AA17744D82 /* ModuleFileImport.swift */; };
 		1723EC5CF6D021DB8BC08146 /* NSFWContentFilterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72CCB233D0B10220690D48E3 /* NSFWContentFilterTests.swift */; };
@@ -654,6 +655,7 @@
 		4FE2C8E3A0CC8A843362D041 /* CodeTextEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A32E8F5071D33EC56B2955D4 /* CodeTextEditor.swift */; };
 		4FEE13C60B451415C575834E /* RefreshLimiterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 191208F6B35043F6AC89C555 /* RefreshLimiterTests.swift */; };
 		5049246F7D7C5F43419F5238 /* SkyStreamRuntimeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF0E7B33317FF24B0C7CCE88 /* SkyStreamRuntimeTests.swift */; };
+		5090CEFBA546DAC5EDA3A76E /* SidewaysPager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 682C18B4E4B44229BB33D7D9 /* SidewaysPager.swift */; };
 		50F2E2F8FF18C96A8490115C /* SimklDiscoverMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF82054A977EBBA7E707802F /* SimklDiscoverMedia.swift */; };
 		5129ADF17410DEBBCBB72B3D /* ArtworkTint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7F424C7F0EEB355CEE88D9 /* ArtworkTint.swift */; };
 		51A104EC8FFFA4711CE80A93 /* FullScreenHomeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34EF742361FC6343D22980D8 /* FullScreenHomeTests.swift */; };
@@ -1187,6 +1189,7 @@
 		DB2DA8CCF4F182F10FAD42BC /* MPVRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 934CF6C649A71441C6FC2A54 /* MPVRouter.swift */; };
 		DBAA14AE4BA5D9BE47380BF0 /* MangaDownloadItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 172B561567C6F7EEECFD31D4 /* MangaDownloadItem.swift */; };
 		DBCCD80611AE9857DFC1BE8D /* DiscordPresence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E73471E59E7AEA5DEF84E5E /* DiscordPresence.swift */; };
+		DBDD4E6DA859D9D5D67C082A /* SidewaysPager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 682C18B4E4B44229BB33D7D9 /* SidewaysPager.swift */; };
 		DBEA849AD136FC93CB36241C /* ReaderPageMapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2630DB71CDC98D422B49EC1A /* ReaderPageMapping.swift */; };
 		DC6EA4350B29DB8D3360D3EA /* TrackingReadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FCF17FFA05F4758010063C9 /* TrackingReadTests.swift */; };
 		DC96B735178C288BFF58E50B /* MangaMatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAB2881F54EC6780744D288A /* MangaMatch.swift */; };
@@ -1641,6 +1644,7 @@
 		6485E655D593CCD035D8737A /* PhotoLibrarySaver.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhotoLibrarySaver.swift; sourceTree = "<group>"; };
 		64D936FD5217C795DA8427FB /* UserActivityCodableTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = UserActivityCodableTests.swift; sourceTree = "<group>"; };
 		65C401C99951287FBA8733B1 /* ReaderPageMappingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReaderPageMappingTests.swift; sourceTree = "<group>"; };
+		682C18B4E4B44229BB33D7D9 /* SidewaysPager.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SidewaysPager.swift; sourceTree = "<group>"; };
 		685D06D87E62A9D2A9907F5C /* AniListThrottle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AniListThrottle.swift; sourceTree = "<group>"; };
 		689D5CE2FB0A5296DE99238E /* MangaProgressManagerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MangaProgressManagerTests.swift; sourceTree = "<group>"; };
 		6BAC68F157DEEEEE58FE6F13 /* SimklTitleCopyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SimklTitleCopyTests.swift; sourceTree = "<group>"; };
@@ -2324,6 +2328,7 @@
 				A32E8F5071D33EC56B2955D4 /* CodeTextEditor.swift */,
 				71171BDBA82DA222F5A5168F /* FileImporter.swift */,
 				CF47E78904D33B310212FA5C /* WallListControls.swift */,
+				682C18B4E4B44229BB33D7D9 /* SidewaysPager.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -3536,6 +3541,7 @@
 				A1D9494981A9F8FBE6666250 /* WidePages.swift in Sources */,
 				302D82DE57F728E032D66DDD /* WallListControls.swift in Sources */,
 				230C4FEF668AE72DB2185FB7 /* SubtitledPictureInPicture.swift in Sources */,
+				DBDD4E6DA859D9D5D67C082A /* SidewaysPager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -3895,6 +3901,7 @@
 				AC2F063C244276431876D1BF /* WidePages.swift in Sources */,
 				3E31B298F6E5DDA433BA350E /* WallListControls.swift in Sources */,
 				E0355B028374AB8216501CD4 /* SubtitledPictureInPicture.swift in Sources */,
+				5090CEFBA546DAC5EDA3A76E /* SidewaysPager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -4255,6 +4262,7 @@
 				F26B1CA5393B58FDE8FC38EF /* WidePages.swift in Sources */,
 				12CA0F96BAD3C506E79E4356 /* WallListControls.swift in Sources */,
 				3E5496225145BF2FE9EA3E93 /* SubtitledPictureInPicture.swift in Sources */,
+				154999C92AC2969C1F9EA79E /* SidewaysPager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -73,4 +73,25 @@ final class LibraryListMemoryTests: XCTestCase {
         XCTAssertFalse(LibraryViewModel.isTracked(entry(6, .simkl, "Breaking Bad").media))
         XCTAssertTrue(LibraryViewModel.isTracked(mine[0].media))
     }
+
+    /// What a list beside the one showing has in it while it's swiped to.
+    @MainActor
+    func testAListHasItsOwnTitles() {
+        func entry(_ id: Int, _ status: MediaListStatus, list: String? = nil) -> LibraryEntry {
+            let media = Media(id: id, idMal: id, provider: .anilist, title: MediaTitle(romaji: "\(id)", english: nil, native: nil),
+                              coverImage: MediaCoverImage(large: nil, extraLarge: nil), bannerImage: nil, description: nil,
+                              episodes: nil, status: nil, averageScore: nil, genres: nil, season: nil, seasonYear: nil,
+                              nextAiringEpisode: nil, relations: nil, type: nil, format: nil)
+            return LibraryEntry(id: id, media: media, status: status, progress: 0, score: 0, updatedAt: nil, customListName: list,
+                                timesRewatched: nil)
+        }
+        let all = [entry(1, .current), entry(2, .planning), entry(3, .current, list: "Best")]
+        func ids(_ place: Place) -> [Int] {
+            LibraryViewModel.entries(of: place, in: all, onDevice: [entry(4, .current)], isLocal: false).map(\.id)
+        }
+        XCTAssertEqual(ids(Place(status: .current)), [1, 4])
+        XCTAssertEqual(ids(Place(status: .planning)), [2])
+        XCTAssertEqual(ids(Place(status: .current, customList: "Best")), [3])
+        XCTAssertEqual(ids(Place(status: .current, all: true)), [1, 2, 3])
+    }
 }

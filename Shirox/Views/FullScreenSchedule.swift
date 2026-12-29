@@ -9,7 +9,8 @@ struct FullScreenSchedule: View {
     @Binding var selectedDay: Date?
     let onRefresh: @Sendable () async -> Void
 
-    @State private var isScrolled = false
+    /// The days scrolled down from their top.
+    @State private var scrolled: Set<Date> = []
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     /// An iPad or a Mac: the day's others stand two or three to a row.
@@ -21,39 +22,53 @@ struct FullScreenSchedule: View {
 
     var body: some View {
         GeometryReader { geo in
-            ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 2) {
-                    if let current, let lead = AiringEpisode.lead(of: current.episodes) {
-                        // A day's only broadcast fills the screen, on under the tab bar.
-                        let covered = current.episodes.count == 1 ? geo.safeAreaInsets.bottom + 2 : 0
-                        ScheduleLink(entry: lead) {
-                            ScheduleLead(entry: lead, status: status(lead), size: CGSize(width: geo.size.width, height: leadHeight(in: geo, others: current.episodes.count - 1) + covered),
-                                         isWide: isWide, coveredHeight: covered)
-                        }
-                        .padding(.bottom, -covered)
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: columns(in: geo, others: current.episodes.count - 1)), spacing: 2) {
-                            ForEach(current.episodes.filter { $0.id != lead.id }) { entry in
-                                ScheduleLink(entry: entry) { ScheduleBand(entry: entry, status: status(entry)) }
-                            }
+            ZStack {
+                if let current {
+                    let size = CGSize(width: geo.size.width, height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)
+                    SidewaysPager(ids: days.map(\.date), selection: Binding(get: { current.date }, set: { selectedDay = $0 }), size: size) { date in
+                        if let day = days.first(where: { $0.date == date }) { page(of: day, in: geo) }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea(edges: isWide ? .vertical : .all)
+            .overlay(alignment: .top) {
+                ScheduleDayTabs(days: days, current: current?.date, selectedDay: $selectedDay)
+                    .wallHeaderShade(topInset: geo.safeAreaInsets.top, isScrolled: current.map { scrolled.contains($0.date) } ?? false)
+            }
+        }
+        .background(ArtworkGround(imageURL: current.map(Self.ground) ?? ""))
+        .environment(\.colorScheme, .dark)
+    }
+
+    private static func ground(of day: (date: Date, episodes: [AiringEpisode])) -> String {
+        day.episodes.last.map(ScheduleBand.imageURL) ?? ""
+    }
+
+    private func page(of current: (date: Date, episodes: [AiringEpisode]), in geo: GeometryProxy) -> some View {
+        ScrollView(showsIndicators: false) {
+            LazyVStack(spacing: 2) {
+                if let lead = AiringEpisode.lead(of: current.episodes) {
+                    // A day's only broadcast fills the screen, on under the tab bar.
+                    let covered = current.episodes.count == 1 ? geo.safeAreaInsets.bottom + 2 : 0
+                    ScheduleLink(entry: lead) {
+                        ScheduleLead(entry: lead, status: status(lead), size: CGSize(width: geo.size.width, height: leadHeight(in: geo, others: current.episodes.count - 1) + covered),
+                                     isWide: isWide, coveredHeight: covered)
+                    }
+                    .padding(.bottom, -covered)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: columns(in: geo, others: current.episodes.count - 1)), spacing: 2) {
+                        ForEach(current.episodes.filter { $0.id != lead.id }) { entry in
+                            ScheduleLink(entry: entry) { ScheduleBand(entry: entry, status: status(entry)) }
                         }
                     }
                 }
-                .padding(.bottom, geo.safeAreaInsets.bottom + 2)
-                .reportsScrolled(past: 220, to: $isScrolled)
             }
-            .hideScrollEdgeEffect()
-            .gooeyRefreshable(action: onRefresh)
-            .ignoresSafeArea(edges: isWide ? .vertical : .all)
-            // Another day starts from its top.
-            .id(current?.date)
-            .transition(.opacity)
-            .overlay(alignment: .top) {
-                ScheduleDayTabs(days: days, current: current?.date, selectedDay: $selectedDay)
-                    .wallHeaderShade(topInset: geo.safeAreaInsets.top, isScrolled: isScrolled)
-            }
+            .padding(.bottom, geo.safeAreaInsets.bottom + 2)
+            .reportsScrolled(past: 220, to: $scrolled.contains(current.date))
         }
-        .background(ArtworkGround(imageURL: current?.episodes.last.map(ScheduleBand.imageURL) ?? ""))
-        .environment(\.colorScheme, .dark)
+        .hideScrollEdgeEffect()
+        .gooeyRefreshable(action: onRefresh)
+        .background(ArtworkGround(imageURL: Self.ground(of: current)))
     }
 
     /// Tall enough that a quiet day still reaches down to the tab bar.

@@ -51,7 +51,10 @@ struct LibraryView: View {
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
     @AppStorage(DetailLayoutSetting.fullScreenWideKey) private var fullScreenWide = false
     @State private var isSearchingWall = false
-    @State private var isWallScrolled = false
+    /// The wall's pages scrolled down from their top.
+    @State private var scrolledWalls: Set<WallPage> = []
+    /// For the lists beside the one showing: a title in both would open out of either.
+    @Namespace private var besideZoom
     @ObservedObject private var continueWatching = ContinueWatchingManager.shared
     #endif
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -184,9 +187,13 @@ struct LibraryView: View {
     }
 
     private var displayedEntries: [LibraryEntry] {
+        arranged(searchText.isEmpty ? vm.entries : vm.searchable)
+    }
+
+    /// Entries searched, filtered by genre and sorted.
+    private func arranged(_ searched: [LibraryEntry]) -> [LibraryEntry] {
         var seen = Set<String>()
         // My Library mixes AniList's and MyAnimeList's numbers, so the number alone isn't enough.
-        let searched = searchText.isEmpty ? vm.entries : vm.searchable
         var entries = searched.filter { seen.insert($0.media.uniqueId).inserted }
         if !searchText.isEmpty {
             let q = searchText.lowercased()
@@ -597,7 +604,12 @@ struct LibraryView: View {
     private var listName: String {
         // A search in My Library goes through all of it.
         if vm.showsAll || (vm.isLocal && !searchText.isEmpty) { return String(localized: "common.my_library") }
-        return vm.selectedCustomList ?? vm.selectedStatus.displayName(for: vm.mediaType)
+        return name(of: vm.place(for: vm.mediaType), kind: vm.mediaType)
+    }
+
+    private func name(of place: LibraryListMemory.Place, kind: MediaKind) -> String {
+        if place.all == true { return String(localized: "common.my_library") }
+        return place.customList ?? place.status.displayName(for: kind)
     }
 
     /// The lists side by side: the statuses and custom lists, and in My Library everything and a new one.
@@ -808,8 +820,10 @@ struct LibraryView: View {
         searchText.isEmpty ? "tray" : "magnifyingglass"
     }
 
-    private var emptyStateDescription: String {
-        let noun = vm.mediaType.noun
+    private var emptyStateDescription: String { emptyStateDescription(kind: vm.mediaType, listName: listName) }
+
+    private func emptyStateDescription(kind: MediaKind, listName: String) -> String {
+        let noun = kind.noun
         if !searchText.isEmpty {
             return String(localized: "library.no_matching \(noun) \(searchText)")
         }
@@ -1332,45 +1346,102 @@ struct LibraryView: View {
         DetailLayoutSetting.usesCinematic(enabled: fullScreenWide, horizontalSizeClass: horizontalSizeClass)
     }
 
+    /// A page to swipe to, as the row of tabs over the posters has them: a service's kinds, or My
+    /// Library's lists.
+    private enum WallPage: Hashable {
+        case kind(MediaKind), all, status(MediaListStatus), collection(String)
+    }
+
+    private var wallPages: [WallPage] {
+        // A search goes through all of them.
+        if isSearchingWall || !searchText.isEmpty { return [shownWallPage] }
+        guard vm.isLocal else { return vm.source.mediaKinds.map { .kind($0) } }
+        return [.all] + orderedStatuses.map { .status($0) } + localLibrary.collections.map { .collection($0.name) }
+    }
+
+    private var shownWallPage: WallPage {
+        guard vm.isLocal else { return .kind(vm.mediaType) }
+        if vm.showsAll { return .all }
+        return vm.selectedCustomList.map { .collection($0) } ?? .status(vm.selectedStatus)
+    }
+
+    private func show(_ page: WallPage) {
+        switch page {
+        case .kind(let kind): vm.selectMediaType(kind)
+        case .all: vm.selectAll()
+        case .status(let status): vm.selectStatus(status)
+        case .collection(let name): vm.selectCustomList(name)
+        }
+    }
+
+    /// The list a page shows, and of which kind.
+    private func list(on page: WallPage) -> (place: LibraryListMemory.Place, kind: MediaKind) {
+        switch page {
+        case .kind(let kind): return (vm.place(for: kind), kind)
+        case .all: return (.init(status: vm.selectedStatus, all: true), vm.mediaType)
+        case .status(let status): return (.init(status: status), vm.mediaType)
+        case .collection(let name): return (.init(status: vm.selectedStatus, customList: name), vm.mediaType)
+        }
+    }
+
     private var wall: some View {
         GeometryReader { geo in
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 0) {
-                    if showsLibraryList {
-                        // One title fills the screen, on under the tab bar.
-                        let covered = displayedEntries.count == 1 && simklSearchRequest == nil ? geo.safeAreaInsets.bottom : 0
-                        PosterWall(items: displayedEntries, id: \.media.uniqueId, width: geo.size.width,
-                                   fillHeight: geo.safeAreaInsets.top + geo.size.height + covered,
-                                   isWide: isWallWide) { entry, size, isLead in
-                            wallTile(entry, size: size, isLead: isLead, coveredHeight: covered)
-                        }
-                        .padding(.bottom, -covered)
-                    } else {
-                        statusContent
-                            .frame(maxWidth: .infinity, minHeight: geo.safeAreaInsets.top + geo.size.height)
-                    }
-                    if let request = simklSearchRequest {
-                        Button { simklSearch = request } label: {
-                            Label("library.search_simkl_for \(request.query)", icon: "magnifyingglass")
-                                .frame(minHeight: 44)
-                        }
-                        .padding(.top, 16)
-                    }
-                }
-                .padding(.bottom, geo.safeAreaInsets.bottom + 2)
-                .reportsScrolled(past: 220, to: $isWallScrolled)
-            }
-            .hideScrollEdgeEffect()
-            .gooeyRefreshable { await refreshLibrary() }
-            // The wall stops at an iPad's or a Mac's sidebar; its posters would be cut off under it.
-            .ignoresSafeArea(edges: isWallWide ? .vertical : .all)
-            // Another list, or a search's results, starts from its top.
-            .id("\(vm.source)-\(vm.mediaType)-\(listName)-\(searchText.isEmpty)")
-            .overlay(alignment: .top) { wallHeader(topInset: geo.safeAreaInsets.top) }
+            let size = CGSize(width: geo.size.width, height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)
+            SidewaysPager(ids: wallPages, selection: Binding(get: { shownWallPage }, set: { show($0) }), size: size) { wallPage($0, in: geo) }
+                // The wall stops at an iPad's or a Mac's sidebar; its posters would be cut off under it.
+                .ignoresSafeArea(edges: isWallWide ? .vertical : .all)
+                .overlay(alignment: .top) { wallHeader(topInset: geo.safeAreaInsets.top) }
         }
         .background(ArtworkGround(imageURL: showsLibraryList ? displayedEntries.last?.media.coverImage.thumb ?? "" : ""))
         .environment(\.colorScheme, .dark)
         .environment(\.usesFullScreenStates, true)
+    }
+
+    private func wallPage(_ page: WallPage, in geo: GeometryProxy) -> some View {
+        let isShown = page == shownWallPage
+        let (place, kind) = list(on: page)
+        let loaded = isShown ? nil : vm.preview(of: place, kind: kind)
+        let entries = isShown ? (showsLibraryList ? displayedEntries : []) : arranged(loaded ?? [])
+        return ScrollView(showsIndicators: false) {
+            VStack(spacing: 0) {
+                if !entries.isEmpty {
+                    // One title fills the screen, on under the tab bar.
+                    let covered = entries.count == 1 && simklSearchRequest == nil ? geo.safeAreaInsets.bottom : 0
+                    PosterWall(items: entries, id: \.media.uniqueId, width: geo.size.width,
+                               fillHeight: geo.safeAreaInsets.top + geo.size.height + covered,
+                               isWide: isWallWide) { entry, size, isLead in
+                        wallTile(entry, size: size, isLead: isLead, coveredHeight: covered, isShown: isShown)
+                    }
+                    .padding(.bottom, -covered)
+                } else {
+                    Group {
+                        if isShown {
+                            statusContent
+                        } else if loaded == nil {
+                            ProgressView()
+                        } else {
+                            ContentUnavailableView(emptyStateTitle, systemImage: emptyStateIcon, description:
+                                Text(emptyStateDescription(kind: kind, listName: name(of: place, kind: kind))))
+                        }
+                    }
+                        .frame(maxWidth: .infinity, minHeight: geo.safeAreaInsets.top + geo.size.height)
+                }
+                if let request = simklSearchRequest {
+                    Button { simklSearch = request } label: {
+                        Label("library.search_simkl_for \(request.query)", icon: "magnifyingglass")
+                            .frame(minHeight: 44)
+                    }
+                    .padding(.top, 16)
+                }
+            }
+            .padding(.bottom, geo.safeAreaInsets.bottom + 2)
+            .reportsScrolled(past: 220, to: $scrolledWalls.contains(page))
+        }
+        .hideScrollEdgeEffect()
+        .gooeyRefreshable { await refreshLibrary() }
+        // Another list, or a search's results, starts from its top.
+        .id("\(vm.source)-\(kind)-\(name(of: place, kind: kind))-\(searchText.isEmpty)")
+        .background(ArtworkGround(imageURL: entries.last?.media.coverImage.thumb ?? ""))
     }
 
     /// Under the bar's list name and buttons: the kinds as words, or the search field.
@@ -1397,10 +1468,10 @@ struct LibraryView: View {
             }
         }
         .padding(.horizontal, FullScreenMetrics.margin)
-        .wallHeaderShade(topInset: topInset, isScrolled: isWallScrolled)
+        .wallHeaderShade(topInset: topInset, isScrolled: scrolledWalls.contains(shownWallPage))
     }
 
-    private func wallTile(_ entry: LibraryEntry, size: CGSize, isLead: Bool, coveredHeight: CGFloat) -> some View {
+    private func wallTile(_ entry: LibraryEntry, size: CGSize, isLead: Bool, coveredHeight: CGFloat, isShown: Bool) -> some View {
         let card = LibraryGridCard(entry: entry, scoreFormat: scoreFormat(for: entry))
         let resumable = isLead && !entry.media.isManga ? resumeItem(for: entry) : nil
         return Button { openFromGrid(entry) } label: {
@@ -1417,7 +1488,7 @@ struct LibraryView: View {
             // The large one's corner is under the bar.
             if !isLead { NewEpisodesBadge(entry: entry).padding(10) }
         }
-        .zoomSource(entry.id, in: sheetZoom, cornerRadius: 0)
+        .zoomSource(entry.id, in: isShown ? sheetZoom : besideZoom, cornerRadius: 0)
         .accessibilityLabel(Text(verbatim: "\(entry.media.title.displayTitle), \(card.progressText)"))
         .contextMenu { entryMenu(entry) }
     }

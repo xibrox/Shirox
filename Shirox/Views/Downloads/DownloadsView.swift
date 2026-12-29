@@ -16,6 +16,9 @@ struct DownloadsView: View {
         case all = "All", anime = "Anime", manga = "Manga"
         var id: Self { self }
 
+        var showsAnime: Bool { self != .manga }
+        var showsManga: Bool { self != .anime }
+
         var title: String {
             switch self {
             case .all:   return String(localized: "common.all")
@@ -47,10 +50,11 @@ struct DownloadsView: View {
     @AppStorage(DetailLayoutSetting.fullScreenWideKey) private var fullScreenWide = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var isSearchingWall = false
-    @State private var isWallScrolled = false
+    /// The kinds whose wall is scrolled down from its top.
+    @State private var scrolledWalls: Set<KindFilter> = []
 
-    private var showsAnime: Bool { kindFilter != .manga }
-    private var showsManga: Bool { kindFilter != .anime }
+    private var showsAnime: Bool { kindFilter.showsAnime }
+    private var showsManga: Bool { kindFilter.showsManga }
 
     private func matchesSearch(_ title: String) -> Bool {
         let query = searchText.trimmingCharacters(in: .whitespaces)
@@ -294,9 +298,9 @@ struct DownloadsView: View {
 
     private var hasAnything: Bool { !dm.items.isEmpty || !mdm.items.isEmpty }
 
-    private var hasVisibleResults: Bool {
-        (showsAnime && (!inProgress.isEmpty || !failed.isEmpty || !moduleGroups.isEmpty))
-            || (showsManga && (!mangaInProgress.isEmpty || !mangaFailed.isEmpty || !mangaModuleGroups.isEmpty))
+    private func hasVisibleResults(_ kind: KindFilter) -> Bool {
+        (kind.showsAnime && (!inProgress.isEmpty || !failed.isEmpty || !moduleGroups.isEmpty))
+            || (kind.showsManga && (!mangaInProgress.isEmpty || !mangaFailed.isEmpty || !mangaModuleGroups.isEmpty))
     }
 
     var body: some View {
@@ -350,9 +354,9 @@ struct DownloadsView: View {
         List {
             overviewSection
 
-            if !hasVisibleResults {
+            if !hasVisibleResults(kindFilter) {
                 Section {
-                    nothingToShow
+                    nothingToShow(kindFilter)
                 }
                 .listRowBackground(Color.clear)
             }
@@ -516,9 +520,9 @@ struct DownloadsView: View {
         let menu: () -> AnyView
     }
 
-    private var wallTitles: [WallTitle] {
+    private func wallTitles(_ kind: KindFilter) -> [WallTitle] {
         var titles: [WallTitle] = []
-        if showsAnime {
+        if kind.showsAnime {
             for module in moduleGroups {
                 for group in module.mediaGroups {
                     let snap = snapshot(of: group, moduleId: module.id)
@@ -538,7 +542,7 @@ struct DownloadsView: View {
                 }
             }
         }
-        if showsManga {
+        if kind.showsManga {
             for module in mangaModuleGroups {
                 for group in module.mangaGroups {
                     let read = readCount(group)
@@ -558,7 +562,7 @@ struct DownloadsView: View {
     /// The page of an iPad and a Mac, built like Home: the title downloaded last over its artwork,
     /// what's coming in, then every title as a poster.
     private var wide: some View {
-        let titles = wallTitles
+        let titles = wallTitles(kindFilter)
         let lead = isSearchingWall || !searchText.isEmpty ? nil : titles.max { $0.date < $1.date }
         return WideWall(heroID: lead?.id) {
             if let lead { WideArtwork(imageURL: lead.imageURL, wideURL: lead.wideURL, media: lead.media) }
@@ -583,8 +587,8 @@ struct DownloadsView: View {
             }
         } rows: {
             wideControls
-            VStack(spacing: 0) { wallActive }
-            if titles.isEmpty, !hasVisibleResults { nothingToShow.frame(maxWidth: .infinity, minHeight: 320) }
+            VStack(spacing: 0) { wallActive(kindFilter) }
+            if titles.isEmpty, !hasVisibleResults(kindFilter) { nothingToShow(kindFilter).frame(maxWidth: .infinity, minHeight: 320) }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 18, alignment: .top)], spacing: 24) {
                 ForEach(titles) { title in
                     NavigationLink { title.page() } label: { wideCard(title) }
@@ -593,7 +597,7 @@ struct DownloadsView: View {
                 }
             }
             .padding(.horizontal, CinematicMetrics.margin)
-            VStack(spacing: 0) { wallFailed }
+            VStack(spacing: 0) { wallFailed(kindFilter) }
             StorageSummaryRow(
                 usage: storage,
                 episodeCount: dm.items.filter { $0.state == .completed }.count,
@@ -635,7 +639,7 @@ struct DownloadsView: View {
                 WallSearchField(prompt: "downloads.search_downloads", text: $searchText).frame(maxWidth: 480)
             }
             #endif
-            if !dm.items.isEmpty && !mdm.items.isEmpty {
+            if hasKinds {
                 Picker("common.downloads", selection: $kindFilter) {
                     ForEach(KindFilter.allCases) { Text($0.title).tag($0) }
                 }
@@ -647,61 +651,71 @@ struct DownloadsView: View {
         .padding(.horizontal, CinematicMetrics.margin)
     }
 
+    /// The kinds are tabs only when there's more than one of them, and a search has no others beside it.
+    private var hasKinds: Bool { !dm.items.isEmpty && !mdm.items.isEmpty }
+
     private var wall: some View {
-        let titles = wallTitles
-        let isActive = (showsAnime && !inProgress.isEmpty) || (showsManga && !mangaInProgress.isEmpty)
-        let hasFailed = (showsAnime && !failed.isEmpty) || (showsManga && !mangaFailed.isEmpty)
-        return GeometryReader { geo in
-            ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 0) {
-                    if isActive || titles.isEmpty {
-                        // Nothing here to run under the bar and the header.
-                        Color.clear.frame(height: geo.safeAreaInsets.top + 52)
-                    }
-                    if isActive { wallActive }
-                    if !titles.isEmpty {
-                        PosterWall(items: titles, id: \.id, width: geo.size.width,
-                                   // Leaves the space summary its room above the tab bar.
-                                   fillHeight: isActive || hasFailed ? 0 : geo.safeAreaInsets.top + geo.size.height - 112,
-                                   isWide: isWallWide) { title, size, isLead in
-                            NavigationLink { title.page() } label: {
-                                PosterWallTile(title: title.title, imageURL: title.imageURL, isWide: isWallWide,
-                                               media: title.media, wideURL: title.wideURL, size: size, isLead: isLead,
-                                               progressText: title.progressText,
-                                               fraction: title.fraction > 0 ? title.fraction : nil,
-                                               startsPage: isLead && !isActive)
-                            }
-                            .buttonStyle(FullScreenPageStyle())
-                            .accessibilityLabel(Text(verbatim: "\(title.title), \(title.progressText)"))
-                            .contextMenu { title.menu() }
-                        }
-                    } else if !hasVisibleResults {
-                        nothingToShow
-                            .frame(minHeight: geo.size.height * 0.7)
-                    }
-                    wallFailed
-                    StorageSummaryRow(
-                        usage: storage,
-                        episodeCount: dm.items.filter { $0.state == .completed }.count,
-                        chapterCount: mdm.items.filter { $0.state == .completed }.count,
-                        animeColor: .white
-                    )
-                    .padding(FullScreenMetrics.margin)
-                }
-                .padding(.bottom, geo.safeAreaInsets.bottom)
-                .reportsScrolled(past: isActive ? 10 : 220, to: $isWallScrolled)
-            }
-            .hideScrollEdgeEffect()
-            .ignoresSafeArea(edges: isWallWide ? .vertical : .all)
-            .id("\(kindFilter)-\(searchText.isEmpty)")
-            .overlay(alignment: .top) { wallHeader(topInset: geo.safeAreaInsets.top) }
+        GeometryReader { geo in
+            let size = CGSize(width: geo.size.width, height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)
+            SidewaysPager(ids: hasKinds && !isSearchingWall && searchText.isEmpty ? KindFilter.allCases : [kindFilter],
+                          selection: $kindFilter, size: size) { wallPage($0, in: geo) }
+                .ignoresSafeArea(edges: isWallWide ? .vertical : .all)
+                .overlay(alignment: .top) { wallHeader(topInset: geo.safeAreaInsets.top) }
         }
-        .background(ArtworkGround(imageURL: titles.last?.imageURL ?? ""))
+        .background(ArtworkGround(imageURL: wallTitles(kindFilter).last?.imageURL ?? ""))
         .environment(\.colorScheme, .dark)
         .environment(\.usesFullScreenStates, true)
         #if os(macOS)
         .searchable(text: $searchText, prompt: String(localized: "downloads.search_downloads"))
         #endif
+    }
+
+    private func wallPage(_ kind: KindFilter, in geo: GeometryProxy) -> some View {
+        let titles = wallTitles(kind)
+        let isActive = (kind.showsAnime && !inProgress.isEmpty) || (kind.showsManga && !mangaInProgress.isEmpty)
+        let hasFailed = (kind.showsAnime && !failed.isEmpty) || (kind.showsManga && !mangaFailed.isEmpty)
+        return ScrollView(showsIndicators: false) {
+            LazyVStack(spacing: 0) {
+                if isActive || titles.isEmpty {
+                    // Nothing here to run under the bar and the header.
+                    Color.clear.frame(height: geo.safeAreaInsets.top + 52)
+                }
+                if isActive { wallActive(kind) }
+                if !titles.isEmpty {
+                    PosterWall(items: titles, id: \.id, width: geo.size.width,
+                               // Leaves the space summary its room above the tab bar.
+                               fillHeight: isActive || hasFailed ? 0 : geo.safeAreaInsets.top + geo.size.height - 112,
+                               isWide: isWallWide) { title, size, isLead in
+                        NavigationLink { title.page() } label: {
+                            PosterWallTile(title: title.title, imageURL: title.imageURL, isWide: isWallWide,
+                                           media: title.media, wideURL: title.wideURL, size: size, isLead: isLead,
+                                           progressText: title.progressText,
+                                           fraction: title.fraction > 0 ? title.fraction : nil,
+                                           startsPage: isLead && !isActive)
+                        }
+                        .buttonStyle(FullScreenPageStyle())
+                        .accessibilityLabel(Text(verbatim: "\(title.title), \(title.progressText)"))
+                        .contextMenu { title.menu() }
+                    }
+                } else if !hasVisibleResults(kind) {
+                    nothingToShow(kind)
+                        .frame(minHeight: geo.size.height * 0.7)
+                }
+                wallFailed(kind)
+                StorageSummaryRow(
+                    usage: storage,
+                    episodeCount: dm.items.filter { $0.state == .completed }.count,
+                    chapterCount: mdm.items.filter { $0.state == .completed }.count,
+                    animeColor: .white
+                )
+                .padding(FullScreenMetrics.margin)
+            }
+            .padding(.bottom, geo.safeAreaInsets.bottom)
+            .reportsScrolled(past: isActive ? 10 : 220, to: $scrolledWalls.contains(kind))
+        }
+        .hideScrollEdgeEffect()
+        .id(searchText.isEmpty)
+        .background(ArtworkGround(imageURL: titles.last?.imageURL ?? ""))
     }
 
     /// The kinds as words with the space they take, or the search field.
@@ -711,7 +725,7 @@ struct DownloadsView: View {
                 WallSearchField(prompt: "downloads.search_downloads", text: $searchText)
             } else {
                 HStack(spacing: 24) {
-                    if !dm.items.isEmpty && !mdm.items.isEmpty {
+                    if hasKinds {
                         ForEach(KindFilter.allCases) { kind in
                             Button {
                                 withAnimation(.easeInOut(duration: 0.22)) { kindFilter = kind }
@@ -740,12 +754,12 @@ struct DownloadsView: View {
             }
         }
         .padding(.horizontal, FullScreenMetrics.margin)
-        .wallHeaderShade(topInset: topInset, isScrolled: isWallScrolled)
+        .wallHeaderShade(topInset: topInset, isScrolled: scrolledWalls.contains(kindFilter))
     }
 
     /// What's downloading: each one's artwork fills with colour from the left as it comes in.
-    @ViewBuilder private var wallActive: some View {
-        if showsAnime, !inProgress.isEmpty {
+    @ViewBuilder private func wallActive(_ kind: KindFilter) -> some View {
+        if kind.showsAnime, !inProgress.isEmpty {
             wallSectionHeader(String(localized: "downloads.downloading"), detail: overallProgress(inProgress),
                               actions: downloadingActions(active: inProgress.filter { $0.state != .paused },
                                                           paused: inProgress.filter { $0.state == .paused }))
@@ -763,7 +777,7 @@ struct DownloadsView: View {
             }
             .padding(.bottom, 2)
         }
-        if showsManga, !mangaInProgress.isEmpty {
+        if kind.showsManga, !mangaInProgress.isEmpty {
             wallSectionHeader(String(localized: "downloads.downloading_manga"), detail: nil, actions: [
                 .init(title: String(localized: "downloads.cancel_all"), systemImage: "xmark", isDestructive: true) {
                     mdm.removeAll(mangaInProgress)
@@ -780,8 +794,8 @@ struct DownloadsView: View {
         }
     }
 
-    @ViewBuilder private var wallFailed: some View {
-        if showsAnime, !failed.isEmpty {
+    @ViewBuilder private func wallFailed(_ kind: KindFilter) -> some View {
+        if kind.showsAnime, !failed.isEmpty {
             wallSectionHeader(String(localized: "downloads.failed"), detail: "\(failed.count)", actions: [
                 .init(title: String(localized: "downloads.retry_all"), systemImage: "arrow.clockwise") { dm.retryAll(failed) },
                 .init(title: String(localized: "downloads.clear_all"), systemImage: "trash", isDestructive: true) { dm.removeAll(failed) }
@@ -797,7 +811,7 @@ struct DownloadsView: View {
                 }
             }
         }
-        if showsManga, !mangaFailed.isEmpty {
+        if kind.showsManga, !mangaFailed.isEmpty {
             wallSectionHeader(String(localized: "downloads.failed_manga"), detail: "\(mangaFailed.count)", actions: [
                 .init(title: String(localized: "downloads.retry_all"), systemImage: "arrow.clockwise") { mdm.retryAll(mangaFailed) },
                 .init(title: String(localized: "downloads.clear_all"), systemImage: "trash", isDestructive: true) { mdm.removeAll(mangaFailed) }
@@ -862,11 +876,11 @@ struct DownloadsView: View {
         .accessibilityLabel(isSearchingWall ? LocalizedStringKey("common.cancel") : LocalizedStringKey("common.search"))
     }
 
-    @ViewBuilder private var nothingToShow: some View {
+    @ViewBuilder private func nothingToShow(_ kind: KindFilter) -> some View {
         if searchText.isEmpty {
             ContentUnavailableView(
-                kindFilter == .manga ? "downloads.no_manga_downloads" : "downloads.no_anime_downloads",
-                systemImage: kindFilter == .manga ? "book.closed" : "play.rectangle",
+                kind == .manga ? "downloads.no_manga_downloads" : "downloads.no_anime_downloads",
+                systemImage: kind == .manga ? "book.closed" : "play.rectangle",
                 description: Text("downloads.nothing_of_this_kind_has")
             )
         } else {

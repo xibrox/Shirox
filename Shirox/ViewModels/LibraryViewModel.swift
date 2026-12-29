@@ -261,12 +261,10 @@ final class LibraryViewModel: ObservableObject {
 
     /// Lands on the list last used for this source and type, or the type's default.
     private func restoreList() {
-        let place = LibraryListMemory.restorable(LibraryListMemory.load(for: source, mediaType),
-                                                 source: source, kind: mediaType)
-        selectedStatus = place?.status ?? LibrarySource.defaultStatus(for: mediaType)
-        selectedCustomList = place?.customList
-        // A new save lands in Planning, so My Library opens on everything until a list is picked.
-        showsAll = isLocal && (place.map { $0.all == true } ?? true)
+        let place = rememberedPlace(for: mediaType)
+        selectedStatus = place.status
+        selectedCustomList = place.customList
+        showsAll = place.all == true
     }
 
     private func rememberList() {
@@ -570,19 +568,48 @@ final class LibraryViewModel: ObservableObject {
         onDevice = isLocal || !includes ? []
             : Self.missing(from: allEntries, in: LocalLibraryManager.shared.entries, kind: mediaType)
         onDeviceIDs = Set(onDevice.map(\.media.uniqueId))
-        if let listName = selectedCustomList {
-            if isLocal {
-                let uids = Set(LocalLibraryManager.shared.collections.first { $0.name == listName }?.mediaUniqueIds ?? [])
-                entries = allEntries.filter { uids.contains($0.media.uniqueId) }
-            } else {
-                entries = allEntries.filter { $0.customListName == listName }
-            }
-        } else if showsAll {
-            entries = allEntries
-        } else {
-            entries = (allEntries + onDevice.filter { Self.isTracked($0.media) })
-                .filter { $0.status == selectedStatus && $0.customListName == nil }
+        entries = Self.entries(of: place(for: mediaType), in: allEntries, onDevice: onDevice, isLocal: isLocal)
+    }
+
+    static func entries(of place: LibraryListMemory.Place, in all: [LibraryEntry], onDevice: [LibraryEntry],
+                        isLocal: Bool) -> [LibraryEntry] {
+        if let listName = place.customList {
+            guard isLocal else { return all.filter { $0.customListName == listName } }
+            let uids = Set(LocalLibraryManager.shared.collections.first { $0.name == listName }?.mediaUniqueIds ?? [])
+            return all.filter { uids.contains($0.media.uniqueId) }
         }
+        if place.all == true { return all }
+        return (all + onDevice.filter { isTracked($0.media) }).filter { $0.status == place.status && $0.customListName == nil }
+    }
+
+    // MARK: - The lists beside
+
+    /// The list a kind is on: the one showing, or for another kind the one it opens on.
+    func place(for kind: MediaKind) -> LibraryListMemory.Place {
+        guard kind != mediaType else {
+            return .init(status: selectedStatus, customList: selectedCustomList, all: showsAll)
+        }
+        return rememberedPlace(for: kind)
+    }
+
+    private func rememberedPlace(for kind: MediaKind) -> LibraryListMemory.Place {
+        let place = LibraryListMemory.restorable(LibraryListMemory.load(for: source, kind), source: source, kind: kind)
+        return .init(status: place?.status ?? LibrarySource.defaultStatus(for: kind), customList: place?.customList,
+                     // A new save lands in Planning, so My Library opens on everything until a list is picked.
+                     all: isLocal && (place.map { $0.all == true } ?? true))
+    }
+
+    /// What another list of this kind, or another kind, will show once it's swiped to; nil while
+    /// that has never been loaded.
+    func preview(of place: LibraryListMemory.Place, kind: MediaKind) -> [LibraryEntry]? {
+        if kind == mediaType {
+            guard !isLoading, error == nil else { return nil }
+            return Self.entries(of: place, in: allEntries, onDevice: onDevice, isLocal: isLocal)
+        }
+        guard let all = cachedSnapshot(for: CacheKey(source: source, mediaType: kind))?.entries else { return nil }
+        let includes = UserDefaults.standard.object(forKey: Self.includesMyLibraryKey) as? Bool ?? true
+        let onDevice = isLocal || !includes ? [] : Self.missing(from: all, in: LocalLibraryManager.shared.entries, kind: kind)
+        return Self.entries(of: place, in: all, onDevice: onDevice, isLocal: isLocal)
     }
 }
 
