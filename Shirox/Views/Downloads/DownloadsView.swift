@@ -1224,10 +1224,10 @@ private struct DownloadProgressRow: View {
                         } label: {
                             Label("common.retry", icon: "arrow.clockwise")
                                 .font(.caption2.bold())
-                                .foregroundStyle(.blue)
+                                .foregroundStyle(AppTint.mark)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .background(Color.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 4))
+                                .background(AppTint.mark.opacity(0.1), in: RoundedRectangle(cornerRadius: 4))
                         }
                         .buttonStyle(.plain)
                     }
@@ -1424,9 +1424,9 @@ private struct MangaDownloadProgressRow: View {
                         Spacer()
                         Button { MangaDownloadManager.shared.retry(item) } label: {
                             Label("common.retry", icon: "arrow.clockwise")
-                                .font(.caption2.bold()).foregroundStyle(.blue)
+                                .font(.caption2.bold()).foregroundStyle(AppTint.mark)
                                 .padding(.horizontal, 8).padding(.vertical, 4)
-                                .background(Color.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 4))
+                                .background(AppTint.mark.opacity(0.1), in: RoundedRectangle(cornerRadius: 4))
                         }
                         .buttonStyle(.plain)
                     }

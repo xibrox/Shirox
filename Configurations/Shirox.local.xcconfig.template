@@ -8,3 +8,6 @@ CODE_SIGN_STYLE = Automatic
 
 // Optional: TMDB's API key (themoviedb.org → Settings → API), for title logos TVDB doesn't have.
 // TMDB_API_KEY = your_key
+
+// Optional: iCloud sync. Needs a paid developer team, so it is off for everyone else.
+// CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*] = Configurations/iCloud.entitlements

@@ -295,7 +295,7 @@ struct ModuleListView: View {
     private func shiroxSection(_ group: ModuleGroup?) -> some View {
         Section {
             // Home and Search from Simkl are offered while signed in, as its search needs the account.
-            ForEach((ProviderType.userProviders + (simklAuth.isLoggedIn ? [.simkl] : []))
+            ForEach((ProviderType.userProviders + [.simkl])
                 .filter { query.isEmpty || $0.displayName.localizedCaseInsensitiveContains(query) }, id: \.self) { type in
                 builtInProviderRow(type)
                     .listRowInsets(EdgeInsets())

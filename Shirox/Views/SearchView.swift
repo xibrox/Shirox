@@ -16,6 +16,7 @@ struct SearchView: View {
     /// The module button the module list grows out of.
     @Namespace private var moduleListZoom
     @AppStorage(ProviderMenuStyle.key) private var buttonStyle = ProviderMenuStyle.iconAndName
+    @AppStorage(SearchViewModel.searchesTrackerKey) private var searchesTracker = false
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var isLandscape = false
@@ -71,7 +72,12 @@ struct SearchView: View {
         #endif
     }
 
-    private var usingModule: Bool { moduleManager.activeModule != nil }
+    /// Search a module's site. With "Search with the Tracker" on, an anime module only streams, and
+    /// search and its filters stay the tracker's (requested).
+    private var usingModule: Bool {
+        guard let module = moduleManager.activeModule else { return false }
+        return !searchesTracker || module.isManga
+    }
     private var primaryProvider: ProviderType { providerManager.orderedProviders.first?.providerType ?? .anilist }
     /// What Search draws on without a module: Simkl when chosen, else the chain's first.
     private var shownProvider: ProviderType { discovery.usesSimkl ? .simkl : primaryProvider }
@@ -117,7 +123,7 @@ struct SearchView: View {
                     }
                 }
                 .onChangeOf(moduleManager.moduleReadyId) { newId in
-                    guard !vm.query.isEmpty, newId != nil else { return }
+                    guard !vm.query.isEmpty, newId != nil, usingModule else { return }
                     vm.search(usingModule: true)
                 }
                 .onChangeOf(moduleManager.activeModule) { newModule in
@@ -337,12 +343,11 @@ struct SearchView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.easeInOut(duration: 0.2), value: pendingVideoURL)
         #if !os(tvOS)
-        .fileImporter(isPresented: $showFileImporter,
-                      allowedContentTypes: importPhase == .subtitle ? subtitleContentTypes : videoContentTypes,
-                      allowsMultipleSelection: false) { result in
+        .importsFile(isPresented: $showFileImporter,
+                     types: importPhase == .subtitle ? subtitleContentTypes : videoContentTypes) { result in
             switch importPhase {
             case .video:
-                guard case .success(let urls) = result, let url = urls.first else { return }
+                guard case .success(let url) = result else { return }
                 if addSubtitleUpFront {
                     // Stage: copy now (the picker's scope is transient) and move to the subtitle step.
                     pendingVideoTitle = url.deletingPathExtension().lastPathComponent
@@ -352,7 +357,7 @@ struct SearchView: View {
                 }
             case .subtitle:
                 // Cancelling leaves the user on the subtitle step (they can retry or skip).
-                guard case .success(let urls) = result, let url = urls.first else { return }
+                guard case .success(let url) = result else { return }
                 playStaged(subtitle: LocalPlaybackCoordinator.shared.importSubtitle(from: url))
             }
         }
@@ -440,6 +445,19 @@ struct SearchView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 16)
                 }
+                // Signed out, the anime come from the tracker.
+                if !vm.aniListResults.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(MediaKind.anime.simklKindTitle)
+                            .font(.title3.weight(.bold))
+                            .padding(.horizontal, 16)
+                        CardGrid(columns: columns) {
+                            ForEach(vm.aniListResults) { media in
+                                CardLink { MediaDestination(media: media) } card: { AniListCardView(media: media) }
+                            }
+                        }
+                    }
+                }
                 ForEach(vm.simklSections) { section in
                     VStack(alignment: .leading, spacing: 10) {
                         Text(section.kind.simklKindTitle)
@@ -450,6 +468,8 @@ struct SearchView: View {
                                 CardLink {
                                     if section.kind == .anime {
                                         SimklAnimeOpener(seed: media)
+                                    } else if let tmdbID = media.tmdbID {
+                                        SignedOutTitleOpener(tmdbID: tmdbID, kind: section.kind, seed: media)
                                     } else {
                                         MediaDestination(media: media)
                                     }

@@ -72,7 +72,9 @@ enum GooeyRefreshGeometry {
     /// its black never shows around it.
     static func anchorRect(for cutout: Cutout, width: CGFloat) -> CGRect {
         switch cutout {
-        case .dynamicIsland: return CGRect(x: (width - 110) / 2, y: 14, width: 110, height: 30)
+        // Well inside even the smaller island of the iPhone 18 Pro phones, where a shape sized for
+        // the older ones stuck out as a pill of its own (reported).
+        case .dynamicIsland: return CGRect(x: (width - 66) / 2, y: 20, width: 66, height: 24)
         case .notch:         return CGRect(x: (width - 140) / 2, y: -6, width: 140, height: 30)
         case .edge:          return CGRect(x: (width - 120) / 2, y: -34, width: 120, height: 30)
         }

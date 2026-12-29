@@ -31,6 +31,8 @@ struct ModuleImportView: View {
     @State private var asyncJS = true
 
     @State private var picking: Picking?
+    /// Kept once the picker is away, which clears `picking` before the file arrives.
+    @State private var lastPicking: Picking?
     @State private var problem: String?
     @State private var isAdding = false
     @State private var confirmDiscard = false
@@ -159,12 +161,11 @@ struct ModuleImportView: View {
                 if isAdding { ProgressView() } else { Button("modules.add", action: add).disabled(!canAdd) }
             }
         }
-        .fileImporter(isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }),
-                      allowedContentTypes: picking?.types ?? [.data]) { result in
-            let kind = picking
-            picking = nil
+        .onChangeOf(picking) { if let picking = $0 { lastPicking = picking } }
+        .importsFile(isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }),
+                     types: (picking ?? lastPicking)?.types ?? [.data]) { result in
             switch result {
-            case .success(let url): read(url, as: kind)
+            case .success(let url): read(url, as: lastPicking)
             case .failure(let error): problem = error.localizedDescription
             }
         }

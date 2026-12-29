@@ -5,29 +5,30 @@ import SwiftUI
 /// top, the next broadcast large, and the day's others as bands of artwork under it.
 struct FullScreenSchedule: View {
     let days: [(date: Date, episodes: [AiringEpisode])]
+    let status: (AiringEpisode) -> MediaListStatus?
     @Binding var selectedDay: Date?
     let onRefresh: @Sendable () async -> Void
 
     @State private var isScrolled = false
 
     private var current: (date: Date, episodes: [AiringEpisode])? {
-        days.first { $0.date == selectedDay } ?? days.first
+        days.first { $0.date == selectedDay } ?? UpcomingCalendarViewModel.opening(days)
     }
 
     var body: some View {
         GeometryReader { geo in
             ScrollView(showsIndicators: false) {
                 LazyVStack(spacing: 2) {
-                    if let current, let lead = current.episodes.first {
+                    if let current, let lead = AiringEpisode.lead(of: current.episodes) {
                         // A day's only broadcast fills the screen, on under the tab bar.
                         let covered = current.episodes.count == 1 ? geo.safeAreaInsets.bottom + 2 : 0
                         ScheduleLink(entry: lead) {
-                            ScheduleLead(entry: lead, size: CGSize(width: geo.size.width, height: leadHeight(in: geo, others: current.episodes.count - 1) + covered),
+                            ScheduleLead(entry: lead, status: status(lead), size: CGSize(width: geo.size.width, height: leadHeight(in: geo, others: current.episodes.count - 1) + covered),
                                          coveredHeight: covered)
                         }
                         .padding(.bottom, -covered)
-                        ForEach(current.episodes.dropFirst()) { entry in
-                            ScheduleLink(entry: entry) { ScheduleBand(entry: entry) }
+                        ForEach(current.episodes.filter { $0.id != lead.id }) { entry in
+                            ScheduleLink(entry: entry) { ScheduleBand(entry: entry, status: status(entry)) }
                         }
                     }
                 }
@@ -80,6 +81,9 @@ struct FullScreenSchedule: View {
                 }
                 .padding(.horizontal, FullScreenMetrics.margin)
             }
+            // The days just gone load in to its left.
+            .onAppear { proxy.scrollTo(current?.date, anchor: .center) }
+            .onChangeOf(days.count) { _ in proxy.scrollTo(current?.date, anchor: .center) }
             // The header has its own shade; the system's would end in a hard line under the bar.
             .hideScrollEdgeEffect()
         }
@@ -102,7 +106,7 @@ struct FullScreenScheduleCalendar: View {
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ScheduleCalendar(days: UpcomingCalendarViewModel.calendarDays(), episodes: vm.episodesByDay, selected: day,
-                                     highlight: vm.highlight) { picked in
+                                     status: vm.status, highlight: vm.highlight) { picked in
                         withAnimation(.easeInOut(duration: 0.25)) { selectedDay = picked }
                     }
                     .padding(.horizontal, 14)
@@ -116,7 +120,7 @@ struct FullScreenScheduleCalendar: View {
                             .padding(.horizontal, FullScreenMetrics.margin)
                     }
                     ForEach(entries) { entry in
-                        ScheduleLink(entry: entry) { ScheduleBand(entry: entry) }
+                        ScheduleLink(entry: entry) { ScheduleBand(entry: entry, status: vm.status(entry)) }
                     }
                 }
                 .foregroundStyle(.white)
@@ -155,6 +159,7 @@ private struct ScheduleLink<Label: View>: View {
 /// The day's next broadcast.
 private struct ScheduleLead: View {
     let entry: AiringEpisode
+    let status: MediaListStatus?
     let size: CGSize
     /// How much of its bottom is under the tab bar.
     var coveredHeight: CGFloat = 0
@@ -190,9 +195,12 @@ private struct ScheduleLead: View {
                         .lineLimit(2)
                         .minimumScaleFactor(0.6)
                         .multilineTextAlignment(.leading)
-                    Text(entry.caption)
-                        .font(.system(size: 16, weight: .semibold))
-                        .opacity(0.85)
+                    HStack(spacing: 7) {
+                        StatusDot(status: status)
+                        Text(entry.caption)
+                            .font(.system(size: 16, weight: .semibold))
+                            .opacity(0.85)
+                    }
                 }
                 .foregroundStyle(.white)
                 .padding(FullScreenMetrics.margin)
@@ -208,6 +216,7 @@ private struct ScheduleBand: View {
     static let height: CGFloat = 116
 
     let entry: AiringEpisode
+    let status: MediaListStatus?
 
     static func posterURL(_ entry: AiringEpisode) -> String {
         entry.media.coverImage.extraLarge ?? entry.media.coverImage.large ?? ""
@@ -241,10 +250,13 @@ private struct ScheduleBand: View {
                             .font(.system(size: 17, weight: .bold))
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
-                        Text(entry.caption)
-                            .font(.system(size: 14, weight: .semibold))
-                            .opacity(0.8)
-                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            StatusDot(status: status)
+                            Text(entry.bandCaption)
+                                .font(.system(size: 14, weight: .semibold))
+                                .opacity(0.8)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 0)
                 }

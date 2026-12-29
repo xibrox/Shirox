@@ -177,7 +177,7 @@ struct ThumbnailEpisodeRow: View {
                             switch state {
                             case .completed:
                                 IconView("arrow.down.circle.fill")
-                                    .foregroundStyle(.blue)
+                                    .foregroundStyle(AppTint.mark)
                             case .downloading:
                                 ProgressView().controlSize(.small)
                             case .pending:

@@ -52,4 +52,25 @@ final class LibraryListMemoryTests: XCTestCase {
         let old = try JSONDecoder().decode(Place.self, from: Data(#"{"status":"PAUSED"}"#.utf8))
         XCTAssertEqual(old, Place(status: .paused))
     }
+
+    /// Beside a service's list, only what the service doesn't have.
+    func testMyLibraryAddsOnlyWhatTheServiceLacks() {
+        func entry(_ id: Int, _ provider: ProviderType, mal: Int? = nil, _ title: String, type: String = "ANIME") -> LibraryEntry {
+            let media = Media(id: id, idMal: mal, provider: provider, title: MediaTitle(romaji: title, english: nil, native: nil),
+                              coverImage: MediaCoverImage(large: nil, extraLarge: nil), bannerImage: nil, description: nil,
+                              episodes: nil, status: nil, averageScore: nil, genres: nil, season: nil, seasonYear: nil,
+                              nextAiringEpisode: nil, relations: nil, type: type, format: nil)
+            return LibraryEntry(id: id, media: media, status: .planning, progress: 0, score: 0, updatedAt: nil, customListName: nil,
+                                timesRewatched: nil)
+        }
+        let service = [entry(10, .mal, "A"), entry(11, .mal, "B")]
+        let mine = [entry(1, .anilist, mal: 10, "Other name"), entry(2, .local, "b"), entry(3, .anilist, "Only here"),
+                    entry(4, .anilist, "Fool Night", type: "MANGA")]
+        XCTAssertEqual(LibraryViewModel.missing(from: service, in: mine, kind: .anime).map(\.id), [3])
+        XCTAssertEqual(LibraryViewModel.missing(from: service, in: mine, kind: .manga).map(\.id), [4])
+        XCTAssertTrue(LibraryViewModel.missing(from: service, in: mine, kind: .movie).isEmpty)
+        XCTAssertFalse(LibraryViewModel.isTracked(entry(5, .local, "Dahmer").media))
+        XCTAssertFalse(LibraryViewModel.isTracked(entry(6, .simkl, "Breaking Bad").media))
+        XCTAssertTrue(LibraryViewModel.isTracked(mine[0].media))
+    }
 }

@@ -316,6 +316,7 @@ final class AniListService {
                 averageScore
                 genres
                 description(asHtml: false)
+                countryOfOrigin
               }
             }
           }
@@ -601,6 +602,28 @@ final class AniListService {
             }
         }
         return (byAniList, byMal)
+    }
+
+    /// The names of up to fifty anime by MyAnimeList id, for lists that carry only one of them.
+    /// nil when AniList didn't answer; a title it doesn't have isn't in the answer.
+    func titles(malIDs: [Int]) async -> [Int: AniListTitle]? {
+        struct Node: Decodable {
+            let idMal: Int?
+            let title: AniListTitle
+        }
+        struct Results: Decodable { let media: [Node] }
+        struct Payload: Decodable { let Page: Results? }
+        let query = """
+        query ($ids: [Int]) {
+          Page(perPage: 50) {
+            media(idMal_in: $ids, type: ANIME) { idMal title { romaji english native } }
+          }
+        }
+        """
+        guard let data = try? await post(query: query, variables: ["ids": malIDs]),
+              let page = (try? JSONDecoder().decode(GraphQLResponse<Payload>.self, from: data))?.data?.Page
+        else { return nil }
+        return Dictionary(page.media.compactMap { node in node.idMal.map { ($0, node.title) } }) { first, _ in first }
     }
 
     func detail(id: Int) async throws -> AniListMedia {
@@ -1168,6 +1191,13 @@ enum BrowseCategory: String, CaseIterable, Hashable {
 
     private func setTVDBCache(_ data: CachedData, id: Int, provider: ProviderType) {
         if provider == .mal { malCache[id] = data } else { cache[id] = data }
+    }
+
+    /// The season TVDB counts a title as, when it's known already. nil for specials and films.
+    func knownSeason(for id: Int, provider: ProviderType) -> Int? {
+        let season = tvdbCache(for: provider)[id]?.season
+            ?? (provider == .mal ? malMappingIndex : anilistMappingIndex)[id]?.tvdb_season
+        return season.flatMap { $0 > 0 ? $0 : nil }
     }
 
     func getTVDBId(for id: Int, provider: ProviderType = .anilist) async -> (id: Int, season: Int?)? {

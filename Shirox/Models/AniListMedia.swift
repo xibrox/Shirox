@@ -18,6 +18,8 @@ struct AniListMedia: Identifiable, Codable {
     let relations: AniListRelations?
     let type: String?
     let format: String?
+    /// "JP", "CN"… Only the schedule asks for it.
+    var countryOfOrigin: String?
 
     var plainDescription: String? {
         guard let desc = description else { return nil }

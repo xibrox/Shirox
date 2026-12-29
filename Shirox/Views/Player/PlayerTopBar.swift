@@ -10,7 +10,7 @@ struct PlayerTopBar: View {
     /// The player's own mute, apart from the device's volume.
     @Binding var isMuted: Bool
     var onPiP: (() -> Void)?
-    /// Opens or closes the Video Details panel; nil hides the button.
+    /// Opens or closes the Video Details panel, by pressing the title; nil when there's none.
     var onInfo: (() -> Void)?
     var isInfoShown = false
     var topPadding: CGFloat = 24
@@ -189,9 +189,11 @@ struct PlayerTopBar: View {
         .onDisappear { collapseTitle?.cancel() }
     }
 
-    /// One line, cut short with an ellipsis; a tap shows the whole name for a few seconds.
+    /// One line, cut short with an ellipsis; a tap opens Video Details, which has the whole name.
+    /// With no details to open (casting), it shows the whole name for a few seconds.
     private var titleView: some View {
         Button {
+            if let onInfo { return onInfo() }
             withAnimation(.easeInOut(duration: 0.2)) { showsFullTitle.toggle() }
             collapseTitle?.cancel()
             guard showsFullTitle else { return }
@@ -214,7 +216,11 @@ struct PlayerTopBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
-        .accessibilityHint(showsFullTitle ? "" : String(localized: "player.shows_the_whole_title"))
+        .accessibilityHint(onInfo != nil ? String(localized: "player.video_details")
+                           : showsFullTitle ? "" : String(localized: "player.shows_the_whole_title"))
+        #if os(macOS)
+        .help("player.video_details_i")
+        #endif
     }
 
     @ViewBuilder
@@ -222,19 +228,6 @@ struct PlayerTopBar: View {
         let iconSize: CGFloat = isPad ? 20 : Self.compact ? 13 : 15
         let frameSize: CGFloat = isPad ? 44 : Self.compact ? 26 : 32
 
-        if let onInfo {
-            Button(action: onInfo) {
-                IconView(isInfoShown ? "info.circle.fill" : "info.circle")
-                    .font(.system(size: iconSize, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: frameSize, height: frameSize)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("player.video_details")
-            #if os(macOS)
-            .help("player.video_details_i")
-            #endif
-        }
         #if os(iOS)
         #if !targetEnvironment(macCatalyst)
         CastButton()

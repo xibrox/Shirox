@@ -63,4 +63,10 @@ final class AniListTitleMatcherTests: XCTestCase {
         XCTAssertEqual(SequelOverflow.carry(episode: 15, through: airing),
                        .init(aniListID: 4, malID: nil, episode: 3, seasonEpisodeCount: nil))
     }
+
+    func testTheSeasonATitleNames() {
+        XCTAssertEqual(AniListTitleMatcher.namedSeason(in: "Jujutsu Kaisen Season 2"), 2)
+        XCTAssertEqual(AniListTitleMatcher.namedSeason(in: "Re:ZERO 3rd Season"), 3)
+        XCTAssertNil(AniListTitleMatcher.namedSeason(in: "Mob Psycho 100"))
+    }
 }

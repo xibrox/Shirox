@@ -1,7 +1,7 @@
 import SwiftUI
 
 #if !os(tvOS)
-/// The Upcoming schedule as a calendar: this week and the four after it, each day wearing the
+/// The Upcoming schedule as a calendar: last week, this one and the three after it, each day wearing the
 /// poster of the title most worth waiting for that day.
 struct ScheduleCalendar: View {
     let days: [Date]
@@ -9,6 +9,7 @@ struct ScheduleCalendar: View {
     let selected: Date
     /// A day's width for its height: tall on an iPhone, square where the calendar is wider.
     var cellRatio: CGFloat = 0.72
+    let status: (AiringEpisode) -> MediaListStatus?
     /// The title a day shows.
     let highlight: ([AiringEpisode]) -> AiringEpisode?
     let onSelect: (Date) -> Void
@@ -44,7 +45,7 @@ struct ScheduleCalendar: View {
         let pick = highlight(shown)
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         return Button { onSelect(day) } label: {
-            Color.primary.opacity(isPast ? 0 : 0.08)
+            Color.primary.opacity(isPast ? 0.04 : 0.08)
                 .aspectRatio(cellRatio, contentMode: .fit)
                 .overlay {
                     if let pick {
@@ -58,18 +59,30 @@ struct ScheduleCalendar: View {
                 .overlay(alignment: .topLeading) {
                     number(day, isOnPoster: pick != nil).padding(5)
                 }
+                .overlay(alignment: .bottomLeading) { dots(shown).padding(5) }
                 .clipShape(shape)
                 .overlay {
                     if isOn { shape.strokeBorder(Color.primary, lineWidth: 2.5) }
                 }
-                .opacity(isPast ? 0.35 : 1)
+                .opacity(isPast && !isOn ? 0.6 : 1)
                 .contentShape(Rectangle())
         }
         .pressable()
-        .disabled(isPast)
         .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
         .accessibilityValue(shown.isEmpty ? "" : String(localized: "downloads.episodes_count \(shown.count)"))
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    /// The followed titles that day, one dot each in their list's colour.
+    private func dots(_ shown: [AiringEpisode]) -> some View {
+        let followed = shown.compactMap(status)
+        return HStack(spacing: 3) {
+            ForEach(Array(followed.prefix(4).enumerated()), id: \.offset) { _, status in
+                Circle().fill(status.color).frame(width: 6, height: 6)
+                    .overlay(Circle().stroke(Color.black.opacity(0.35), lineWidth: 0.5))
+            }
+        }
+        .accessibilityHidden(true)
     }
 
     /// Today's is on a disc; the first of a month has the month's name with it.
@@ -103,7 +116,7 @@ struct ScheduleDayHeading: View {
     private var name: String {
         let calendar = Calendar.current
         let ahead = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: day).day ?? 0
-        return ahead < 7 ? UpcomingCalendarView.dayLabel(for: day) : day.formatted(.dateTime.weekday(.wide).day().month(.wide))
+        return (0..<7).contains(ahead) ? UpcomingCalendarView.dayLabel(for: day) : day.formatted(.dateTime.weekday(.wide).day().month(.wide))
     }
 
     var body: some View {
@@ -129,7 +142,7 @@ struct ScheduleDayStatus: View {
 
     var body: some View {
         Group {
-            if let until = vm.loadedUntil, day < until {
+            if let until = vm.loadedUntil, day < until, let from = vm.loadedFrom, day >= from {
                 Text(vm.emptyTitle)
             } else if let error = vm.laterError ?? vm.errorMessage {
                 Text(error)

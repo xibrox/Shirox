@@ -47,6 +47,8 @@ final class PlayerPresenter: ObservableObject {
     /// The player, held while Picture in Picture plays it with its screen put away so the rest
     /// of the app can be used. Presented again, as it was, when Picture in Picture restores it.
     private var pictureInPicturePlayer: UIViewController?
+    /// Something over the video scrolls (Video Details): dragging down there isn't a dismissal.
+    var blocksDragToDismiss = false
     /// Between Picture in Picture asking for the player back and it being on screen again.
     private var isRestoringFromPictureInPicture = false
     /// Last interface orientation observed during a player session via device-orientation notifications.
@@ -157,9 +159,6 @@ final class PlayerPresenter: ObservableObject {
 
         let forceLandscape = UserDefaults.standard.bool(forKey: "forceLandscape")
         let autoRotateLandscape = UserDefaults.standard.bool(forKey: "autoRotateForcedLandscape")
-        let lastRaw = UserDefaults.standard.integer(forKey: "lastLandscapeOrientation")
-        let lastLandscape = UIInterfaceOrientation(rawValue: lastRaw)
-        let preferredLandscape: UIInterfaceOrientation = lastLandscape.flatMap { $0.isLandscape ? $0 : nil } ?? .landscapeRight
 
         // iOS 18+ Zoom Transition — skip when launching in landscape because the zoom
         // animation runs in portrait and the subsequent rotation causes a visible flash.
@@ -181,7 +180,7 @@ final class PlayerPresenter: ObservableObject {
         // rotating, so no orientation notification corrected it) looked landscape to
         // dismissPlayer — which then skipped the dismiss animation and persisted a
         // `lastLandscapeOrientation` the user never chose.
-        trackedPlayerOrientation = forceLandscape ? preferredLandscape : snapshotCurrentOrientation()
+        trackedPlayerOrientation = forceLandscape ? preferredLandscape() : snapshotCurrentOrientation()
         startTrackingOrientation()
         // iOS rotates between the landscape sides itself, but not under Control Center's
         // rotation lock. This option follows the device's tilt so the player still turns.
@@ -242,7 +241,7 @@ final class PlayerPresenter: ObservableObject {
         isRestoringFromPictureInPicture = true
         let forceLandscape = UserDefaults.standard.bool(forKey: "forceLandscape")
         orientationLock = forceLandscape ? .landscape : .allButUpsideDown
-        trackedPlayerOrientation = snapshotCurrentOrientation()
+        trackedPlayerOrientation = forceLandscape ? preferredLandscape() : snapshotCurrentOrientation()
         startTrackingOrientation()
         if forceLandscape && UserDefaults.standard.bool(forKey: "autoRotateForcedLandscape") {
             startLandscapeRotationTracking()
@@ -353,8 +352,34 @@ final class PlayerPresenter: ObservableObject {
         }
     }
 
+    /// The landscape side a player that only shows landscape opens in: the way the phone is held
+    /// now, else (upright or flat) the side it was last watched in. By the last side alone it
+    /// opened upside down for someone already holding the phone the other way (reported).
+    func preferredLandscape() -> UIInterfaceOrientation {
+        let last = UIInterfaceOrientation(rawValue: UserDefaults.standard.integer(forKey: "lastLandscapeOrientation"))
+        return Self.preferredLandscape(device: UIDevice.current.orientation, last: last)
+    }
+
+    nonisolated static func preferredLandscape(device: UIDeviceOrientation, last: UIInterfaceOrientation?) -> UIInterfaceOrientation {
+        switch device {
+        // The two name opposite sides: the device's by its top edge, the interface's by its home button.
+        case .landscapeLeft: return .landscapeRight
+        case .landscapeRight: return .landscapeLeft
+        default: return last.flatMap { $0.isLandscape ? $0 : nil } ?? .landscapeRight
+        }
+    }
+
+    /// The player is on screen, or on its way there.
+    var isPlayerPresented: Bool {
+        guard let playerVC, pictureInPicturePlayer == nil || isRestoringFromPictureInPicture else { return false }
+        return !playerVC.isBeingDismissed
+    }
+
+    /// The app's own portrait, asked for by its pages as they appear. A page under the player can
+    /// appear again while it plays, and took Force Landscape's player to portrait (reported).
     func resetToAppOrientation(shouldRotate: Bool = false) {
         #if !targetEnvironment(macCatalyst)
+        guard !isPlayerPresented else { return }
         updateOrientationLock(.portrait, shouldRotate: shouldRotate)
         #endif
     }

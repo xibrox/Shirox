@@ -24,7 +24,7 @@ struct PlayerSkipButton: View {
                     IconView("forward.end.fill")
                         .font(.system(size: 13, weight: .bold))
                 }
-                .foregroundStyle(tint.shade)
+                .foregroundStyle(tint.onAccent)
                 .padding(.horizontal, 18)
                 .frame(height: 44)
                 .background(tint.accent, in: Capsule())

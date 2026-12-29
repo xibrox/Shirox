@@ -146,7 +146,7 @@ struct SettingsBackupSection: BackupSection {
     /// `localScoreFormat` and `localAutoTrackEnabled` belong to the localLibrary section.
     static let boolKeys = [
         "aniListTrackingEnabled", "malTrackingEnabled", "simklTrackingEnabled", "dualSync",
-        "autoDeleteWatched", "autoNextEpisode", "autoPickLastSearchResult",
+        "autoDeleteWatched", "autoNextEpisode", "autoPickLastSearchResult", SearchViewModel.searchesTrackerKey, LibraryViewModel.includesMyLibraryKey,
         "autoPickLastStream", "autoResumeDownloads", "autoSkipSegments",
         "backgroundDownloadsEnabled", "defaultReverseSort", "forceLandscape",
         "autoRotateForcedLandscape",

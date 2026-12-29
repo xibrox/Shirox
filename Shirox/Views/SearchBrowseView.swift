@@ -19,6 +19,9 @@ final class SearchBrowseViewModel: ObservableObject {
     @Published private(set) var errorMessage: String?
 
     private var page = 1
+    /// Who the grid's first page came from: the chosen tracker, or the next that answered. Further
+    /// pages come from the same one, as another's second page has nothing to do with it.
+    private var source: ProviderType?
     private var reachedEnd = false
     private var loadTask: Task<Void, Never>?
 
@@ -26,6 +29,7 @@ final class SearchBrowseViewModel: ObservableObject {
     func reload() {
         loadTask?.cancel()
         page = 1
+        source = nil
         reachedEnd = false
         results = []
         errorMessage = nil
@@ -45,11 +49,26 @@ final class SearchBrowseViewModel: ObservableObject {
         isLoading = true
         defer { isLoading = false }
         do {
-            guard let provider = ProviderManager.shared.primary else {
+            let manager = ProviderManager.shared
+            guard manager.primary != nil else {
                 reachedEnd = true
                 return
             }
-            let mapped = try await provider.discover(genre: genre, sort: sort, page: page)
+            let mapped: [Media]
+            if page > 1, let provider = manager.orderedProviders.first(where: { $0.providerType == source }) {
+                mapped = try await provider.discover(genre: genre, sort: sort, page: page)
+            } else {
+                let genre = genre, sort = sort
+                let answer = try await manager.call { provider -> (ProviderType, [Media]) in
+                    let found = try await provider.discover(genre: genre, sort: sort, page: 1)
+                    // The whole catalogue is never empty: the service is unwell, so ask the next.
+                    if found.isEmpty, genre == nil { throw ProviderError.serverError(503) }
+                    return (provider.providerType, found)
+                }
+                mapped = answer.1
+                guard !Task.isCancelled else { return }
+                source = answer.0
+            }
             guard !Task.isCancelled else { return }
             if mapped.isEmpty {
                 reachedEnd = true

@@ -3,6 +3,9 @@ import Foundation
 
 @MainActor
 final class SearchViewModel: ObservableObject {
+    /// Search with AniList, MyAnimeList or Simkl also while a module is selected.
+    nonisolated static let searchesTrackerKey = "searchesTracker"
+
     @Published var moduleResults: [SearchItem] = []
     @Published var aniListResults: [Media] = []
     @Published var isLoading = false
@@ -90,6 +93,15 @@ final class SearchViewModel: ObservableObject {
                            !Task.isCancelled {
                             moduleResults = Self.withPosters(moduleResults, covers: covers)
                         }
+                    }
+                } else if DiscoverySource.shared.usesSimkl, !SimklAuthManager.shared.isLoggedIn {
+                    let found = await SignedOutTitleSearch.run(q)
+                    if !Task.isCancelled {
+                        simklSections = found.outcome.sections
+                        simklFailedKinds = found.outcome.failedKinds
+                        aniListResults = found.anime
+                        hasMoreResults = false
+                        errorMessage = found.outcome.error
                     }
                 } else if DiscoverySource.shared.usesSimkl {
                     let outcome = await SimklSearch.run(q)

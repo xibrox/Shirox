@@ -32,10 +32,10 @@ enum ProviderType: String, Codable, CaseIterable, Hashable {
 }
 
 struct Media: Identifiable, Codable, Equatable, Hashable, Sendable {
-    let id: Int
+    var id: Int
     let idMal: Int?
     let provider: ProviderType
-    let title: MediaTitle
+    var title: MediaTitle
     let coverImage: MediaCoverImage
     var bannerImage: String?
     let description: String?
@@ -140,13 +140,8 @@ struct Media: Identifiable, Codable, Equatable, Hashable, Sendable {
 
     /// Builds a `.local` Media for a module-scraped or imported title.
     static func local(source: LocalSource, title: String, imageUrl: String?, episodes: Int?) -> Media {
-        let key: String
-        switch source.kind {
-        case .module:    key = "\(source.moduleId ?? "")|\(source.detailHref ?? title)"
-        case .localFile: key = source.localImportName ?? title
-        }
-        return Media(
-            id: localId(forKey: key), idMal: nil, provider: .local,
+        Media(
+            id: localId(for: source, title: title), idMal: nil, provider: .local,
             title: MediaTitle(romaji: nil, english: title, native: nil),
             coverImage: MediaCoverImage(large: imageUrl, extraLarge: nil),
             bannerImage: nil, description: nil, episodes: episodes,
@@ -154,6 +149,13 @@ struct Media: Identifiable, Codable, Equatable, Hashable, Sendable {
             season: nil, seasonYear: nil, nextAiringEpisode: nil,
             relations: nil, type: nil, format: nil
         )
+    }
+
+    static func localId(for source: LocalSource, title: String) -> Int {
+        switch source.kind {
+        case .module:    return localId(forKey: "\(source.moduleId ?? "")|\(source.detailHref ?? title)")
+        case .localFile: return localId(forKey: source.localImportName ?? title)
+        }
     }
 
     /// Builds a `.local` manga Media (`type: "MANGA"`). `chapters` populates the

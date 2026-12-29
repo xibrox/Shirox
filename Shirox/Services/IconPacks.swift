@@ -273,18 +273,30 @@ final class IconPackRenderer: @unchecked Sendable {
             document = loaded
         }
         guard let page = document.page(at: 1) else { return nil }
-        let image = Self.render(page, pointSize: pointSize, template: pack.pack.multicolor != true)
+        let image = Self.render(page, pointSize: pointSize, inset: lacksCircle(name, in: pack) ? 0.7 : 1,
+                                template: pack.pack.multicolor != true)
         images[key] = image
         return image
     }
 
-    /// The page fitted into a square of `pointSize`, kept in proportion; a template image unless
-    /// the pack keeps its colours.
-    private static func render(_ page: CGPDFPage, pointSize: CGFloat, template: Bool) -> PlatformIconImage {
+    /// A pack without a circled version can give the plain icon for it (Font Awesome's pencil).
+    /// Drawn as large as the circle it was far too big, so it keeps the room a circle would take.
+    private func lacksCircle(_ name: String, in pack: InstalledIconPack) -> Bool {
+        guard let circle = name.range(of: ".circle"),
+              let path = pack.pack.icons[name], let plain = pack.pack.icons[String(name[..<circle.lowerBound])] else { return false }
+        return path == plain || FileManager.default.contentsEqual(atPath: pack.folder.appendingPathComponent(path).path,
+                                                                  andPath: pack.folder.appendingPathComponent(plain).path)
+    }
+
+    /// The page fitted into a square of `pointSize`, kept in proportion, at `inset` of that size;
+    /// a template image unless the pack keeps its colours.
+    private static func render(_ page: CGPDFPage, pointSize: CGFloat, inset: CGFloat, template: Bool) -> PlatformIconImage {
         let box = page.getBoxRect(.mediaBox)
         let fit = min(pointSize / max(box.width, 1), pointSize / max(box.height, 1))
         let size = CGSize(width: box.width * fit, height: box.height * fit)
         let draw = { (context: CGContext) in
+            context.translateBy(x: size.width * (1 - inset) / 2, y: size.height * (1 - inset) / 2)
+            context.scaleBy(x: inset, y: inset)
             context.scaleBy(x: fit, y: fit)
             context.translateBy(x: -box.minX, y: -box.minY)
             context.drawPDFPage(page)

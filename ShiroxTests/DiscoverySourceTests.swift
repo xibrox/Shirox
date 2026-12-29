@@ -1,11 +1,9 @@
 import XCTest
-import Combine
 @testable import Shirox
 
-/// Where Home and Search come from: the AniList/MAL chain, or Simkl while signed in to it.
+/// Where Home and Search come from: the AniList/MAL chain, or Simkl.
 @MainActor
 final class DiscoverySourceTests: XCTestCase {
-    private let signedIn = CurrentValueSubject<Bool, Never>(true)
     private var selected: [ProviderType] = []
     private lazy var defaults: UserDefaults = {
         let name = "DiscoverySourceTests-\(UUID().uuidString)"
@@ -14,7 +12,7 @@ final class DiscoverySourceTests: XCTestCase {
     }()
 
     private func source() -> DiscoverySource {
-        DiscoverySource(defaults: defaults, signedIn: signedIn.eraseToAnyPublisher(),
+        DiscoverySource(defaults: defaults,
                         selectProvider: { [unowned self] in self.selected.append($0) })
     }
 
@@ -23,16 +21,6 @@ final class DiscoverySourceTests: XCTestCase {
         XCTAssertEqual(source.choice, .providers)
         XCTAssertFalse(source.usesSimkl)
         XCTAssertEqual(source.simklKind, .anime)
-    }
-
-    func testSimklIsUsedOnlyWhileSignedIn() {
-        let source = source()
-        source.chooseSimkl()
-        XCTAssertTrue(source.usesSimkl)
-        signedIn.send(false)
-        XCTAssertFalse(source.usesSimkl, "Signing out falls back to the chain")
-        signedIn.send(true)
-        XCTAssertTrue(source.usesSimkl)
     }
 
     func testChoosingAProviderGoesBackToTheChain() {

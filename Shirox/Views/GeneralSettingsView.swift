@@ -15,6 +15,7 @@ struct GeneralSettingsView: View {
     @AppStorage(DetailLayoutSetting.cinematicKey) private var cinematicDetailLayout = true
     @AppStorage(DetailLayoutSetting.cinematicHomeKey) private var cinematicHomeLayout = true
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
+    @AppStorage(SearchViewModel.searchesTrackerKey) private var searchesTracker = false
     @AppStorage(ProviderMenuStyle.key) private var providerMenuStyle = ProviderMenuStyle.iconAndName
     #if os(iOS) && !targetEnvironment(macCatalyst)
     @State private var appIcon = UIApplication.shared.alternateIconName
@@ -147,6 +148,9 @@ struct GeneralSettingsView: View {
                 .pickerStyle(.menu)
                 .retinted(tint)
                 note(String(localized: "settings.the_buttons_at_the_top"))
+                Toggle("settings.search_with_the_tracker", isOn: $searchesTracker)
+                    .switchTint()
+                note(String(localized: "settings.search_with_the_tracker_note"))
             } header: {
                 Text("settings.cards_and_buttons")
             }

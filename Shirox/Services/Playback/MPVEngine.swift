@@ -194,6 +194,7 @@ final class MPVEngine: PlaybackEngine {
     enum SubtitleSource: Equatable {
         case none
         case embedded(Int)
+        /// An ASS script, or SRT (which starts with its first line's number).
         case script(String)
     }
 
@@ -230,6 +231,12 @@ final class MPVEngine: PlaybackEngine {
         // "Audio device underrun detected" — the output running dry, heard as a pop — in a
         // stream's first seconds, when the thread that feeds it is busiest.
         setOption("audio-buffer", "0.5")
+        #if os(iOS)
+        // mpv's audio output otherwise opens the session as one that mixes with other apps, and
+        // iOS shows no Now Playing controls for those: nothing in Control Center, on the lock
+        // screen or in the Dynamic Island, and headphone buttons did nothing (reported).
+        setOption("audio-exclusive", "yes")
+        #endif
         // Subtitles are the player's overlay's for now; mpv draws none of its own.
         setOption("sub-auto", "no")
         setOption("sid", "no")
@@ -917,7 +924,7 @@ final class MPVEngine: PlaybackEngine {
             setProperty("sid", String(id))
         case .script(let text):
             let file = FileManager.default.temporaryDirectory
-                .appendingPathComponent("shirox-subtitles-\(UUID().uuidString).ass")
+                .appendingPathComponent("shirox-subtitles-\(UUID().uuidString).\(text.hasPrefix("1\n") ? "srt" : "ass")")
             do {
                 try Data(text.utf8).write(to: file)
             } catch {
@@ -955,7 +962,7 @@ final class MPVEngine: PlaybackEngine {
     private static let sweepLeftoverScripts: Void = {
         let tmp = FileManager.default.temporaryDirectory
         let names = (try? FileManager.default.contentsOfDirectory(atPath: tmp.path)) ?? []
-        for name in names where name.hasPrefix("shirox-subtitles-") && name.hasSuffix(".ass") {
+        for name in names where name.hasPrefix("shirox-subtitles-") {
             try? FileManager.default.removeItem(at: tmp.appendingPathComponent(name))
         }
     }()

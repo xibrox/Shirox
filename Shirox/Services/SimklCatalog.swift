@@ -3,10 +3,24 @@ import Foundation
 /// One anime in Simkl's catalog, as search and lookup return it.
 struct SimklCatalogItem: Decodable, Equatable {
     let title: String?
+    /// The title in romaji, when Simkl has an English one too.
+    let titleRomaji: String?
     let year: Int?
     let poster: String?
     let type: String?
     let simklID: Int?
+    /// Set instead of `simklID` on a title found through TMDB, whose poster is a whole address.
+    var tmdbID: Int?
+
+    init(title: String?, year: Int?, poster: String?, tmdbID: Int) {
+        self.title = title
+        titleRomaji = nil
+        self.year = year
+        self.poster = poster
+        type = nil
+        simklID = nil
+        self.tmdbID = tmdbID
+    }
 
     /// Simkl's documented image pattern for a poster fragment.
     static func posterURLString(_ fragment: String) -> String {
@@ -17,7 +31,7 @@ struct SimklCatalogItem: Decodable, Equatable {
         poster.flatMap { URL(string: Self.posterURLString($0)) }
     }
 
-    private enum CodingKeys: String, CodingKey { case title, year, poster, type, ids }
+    private enum CodingKeys: String, CodingKey { case title, title_en, en_title, year, poster, type, ids }
     private struct IDs: Decodable {
         let simkl: SimklLibraryService.FlexibleID?
         let simkl_id: SimklLibraryService.FlexibleID?
@@ -25,7 +39,13 @@ struct SimklCatalogItem: Decodable, Equatable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        title = try c.decodeIfPresent(String.self, forKey: .title)
+        let own = try c.decodeIfPresent(String.self, forKey: .title)
+        // An anime's own title is romaji for most; the English one has a field of its own, spelled
+        // two ways between endpoints.
+        let english = ((try? c.decodeIfPresent(String.self, forKey: .title_en)))
+            ?? ((try? c.decodeIfPresent(String.self, forKey: .en_title)))
+        titleRomaji = english == nil ? nil : own
+        title = english ?? own
         year = try? c.decodeIfPresent(Int.self, forKey: .year)
         poster = try c.decodeIfPresent(String.self, forKey: .poster)
         type = try c.decodeIfPresent(String.self, forKey: .type)

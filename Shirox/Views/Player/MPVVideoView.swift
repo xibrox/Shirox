@@ -164,6 +164,8 @@ final class MPVPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybac
     private var hasFrame = false
     private var isStarting = false
     private(set) var isActive = false
+    /// Called once, when Picture in Picture is over or didn't start.
+    var onEnd: (() -> Void)?
     /// mpv is on its way back to Metal and the layer is waiting for its picture.
     private var isReturning = false
 
@@ -268,6 +270,8 @@ final class MPVPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybac
         possibleObservation = nil
         syncTimer?.invalidate()
         syncTimer = nil
+        onEnd?()
+        onEnd = nil
         returnToMetal()
     }
 

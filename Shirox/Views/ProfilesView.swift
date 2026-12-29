@@ -485,7 +485,7 @@ struct ProfileEditorView: View {
             }
         }
         .onAppear(perform: load)
-        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.image]) { result in
+        .importsFile(isPresented: $showFileImporter, types: [.image]) { result in
             guard case .success(let url) = result else { return }
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }

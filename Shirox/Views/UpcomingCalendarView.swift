@@ -19,6 +19,17 @@ struct AiringEpisode: Identifiable {
     var rank: Int?
     /// What "My library" matches against: the media's own id, or Simkl's on a Simkl schedule.
     var libraryID: Int?
+    /// Where it's from, "JP"; only AniList says.
+    var country: String?
+
+    /// Out already.
+    var hasAired: Bool { airingAt <= Date() }
+
+    /// The caption, and for an episode that's out how long ago it came.
+    var bandCaption: String { hasAired && !isRelease ? "\(caption) · \(countdown)" : caption }
+
+    /// The one a day opens with: the next to come, or on a day that's over the last that did.
+    static func lead(of day: [AiringEpisode]) -> AiringEpisode? { day.first { !$0.hasAired } ?? day.last }
 
     /// Unique per broadcast, not per show — a series can air twice in one week.
     var id: String {
@@ -127,12 +138,17 @@ final class UpcomingCalendarViewModel: ObservableObject {
     @Published var libraryOnly = false {
         didSet { rebuild() }
     }
+    /// Restrict to one country of origin, "KR"; nil for all.
+    @Published var country: String? {
+        didSet { rebuild() }
+    }
     /// Simkl's Anime, Shows or Movies — starting from the one Home shows.
     @Published var simklKind: MediaKind
     let usesSimkl: Bool
 
     private var all: [AiringEpisode] = []
-    private var libraryIDs: Set<Int> = []
+    /// The followed titles and the list each is on.
+    private var library: [Int: MediaListStatus] = [:]
     /// The source asked for last; a load for any other has been overtaken.
     private var wanted: Source?
 
@@ -141,7 +157,9 @@ final class UpcomingCalendarViewModel: ObservableObject {
     private static let window = 7
     /// The day the schedule is known up to, not counting it. nil before the first load.
     @Published private(set) var loadedUntil: Date?
-    /// Why the calendar's later weeks aren't here.
+    /// The day it's known from: today at first, then the calendar's first.
+    @Published private(set) var loadedFrom: Date?
+    /// Why the calendar's other weeks aren't here.
     @Published private(set) var laterError: String?
 
     init(discovery: DiscoverySource? = nil) {
@@ -160,8 +178,9 @@ final class UpcomingCalendarViewModel: ObservableObject {
         if wanted != source {
             // Another kind's schedule never stands in for this one's.
             all = []
-            libraryIDs = []
+            library = [:]
             loadedUntil = nil
+            loadedFrom = nil
             rebuild()
         }
         wanted = source
@@ -170,15 +189,17 @@ final class UpcomingCalendarViewModel: ObservableObject {
         defer { if wanted == source { isLoading = false } }
 
         do {
-            let start = Date()
+            // From this morning: what's out already today stays listed.
+            let start = Calendar.current.startOfDay(for: Date())
             // Whole days: today and the six after it.
             let end = Self.day(Self.window, after: start)
             let schedule = try await fetchSchedule(source, from: start, to: end)
             // Best effort: the schedule is still useful signed out, the filter just isn't.
-            let library = await fetchLibraryIDs(source)
+            let library = await fetchLibraryStatuses(source)
             guard wanted == source else { return }
             all = schedule
-            libraryIDs = library
+            self.library = library
+            loadedFrom = start
             loadedUntil = end
             laterError = nil
             rebuild()
@@ -192,7 +213,35 @@ final class UpcomingCalendarViewModel: ObservableObject {
     /// with the calendar showing the weeks after the first.
     func open(withCalendar: Bool) async {
         if wanted != source || loadedUntil == nil { await load() }
+        #if !os(tvOS)
+        await loadEarlier()
+        #endif
         if withCalendar { await loadLater() }
+    }
+
+    /// The days just gone, whose episodes are the ones to catch up on (requested).
+    private func loadEarlier() async {
+        let source = source
+        guard let first = Self.calendarDays().first else { return }
+        // A week at a time: a weekly slot airs once in each, and is asked for once.
+        while wanted == source, !Task.isCancelled, let to = loadedFrom, first < to {
+            let from = max(Self.day(-7, after: to), first)
+            do {
+                let more = try await fetchSchedule(source, from: from, to: to)
+                guard wanted == source, loadedFrom == to else { return }
+                add(more)
+                loadedFrom = from
+                rebuild()
+            } catch {
+                if wanted == source, !Task.isCancelled { laterError = error.localizedDescription }
+                return
+            }
+        }
+    }
+
+    private func add(_ more: [AiringEpisode]) {
+        let known = Set(all.map(\.id))
+        all += more.filter { !known.contains($0.id) }
     }
 
     /// The rest of the calendar, a week at a time: AniList sends a week as several pages, and
@@ -207,8 +256,7 @@ final class UpcomingCalendarViewModel: ObservableObject {
                 let more = try await fetchSchedule(source, from: from, to: to)
                 // Refreshed or switched to another source meanwhile.
                 guard wanted == source, loadedUntil == from else { return }
-                let known = Set(all.map(\.id))
-                all += more.filter { !known.contains($0.id) }
+                add(more)
                 loadedUntil = to
                 rebuild()
             } catch {
@@ -222,16 +270,17 @@ final class UpcomingCalendarViewModel: ObservableObject {
         calendar.date(byAdding: .day, value: count, to: calendar.startOfDay(for: date)) ?? date
     }
 
-    /// The calendar's days: five whole weeks from the start of this one.
+    /// The calendar's days: five whole weeks from the start of the last one.
     nonisolated static func calendarDays(now: Date = Date(), calendar: Calendar = .current) -> [Date] {
-        guard let start = calendar.dateInterval(of: .weekOfYear, for: now)?.start else { return [] }
+        guard let start = calendar.dateInterval(of: .weekOfYear, for: day(-7, after: now, calendar: calendar))?.start else { return [] }
         return (0..<35).map { day($0, after: start, calendar: calendar) }
     }
 
-    /// When a weekly slot next airing at `next` airs in `[start, end)`; nil when it doesn't.
+    /// When a weekly slot next airing at `next` airs in `[start, end)`, before or after it; nil
+    /// when it doesn't.
     nonisolated static func weeklySlot(_ next: Date, from start: Date, to end: Date) -> Date? {
         let week: TimeInterval = 7 * 24 * 60 * 60
-        let weeks = max((start.timeIntervalSince(next) / week).rounded(.up), 0)
+        let weeks = (start.timeIntervalSince(next) / week).rounded(.up)
         let slot = next.addingTimeInterval(weeks * week)
         return slot < end ? slot : nil
     }
@@ -244,10 +293,23 @@ final class UpcomingCalendarViewModel: ObservableObject {
             ?? entries.max { ($0.media.averageScore ?? 0) < ($1.media.averageScore ?? 0) }
     }
 
-    /// The days from today to a week on, which the day pages step through by weekday.
+    /// The last few days and the week ahead, which the day pages step through by weekday.
     var week: [(date: Date, episodes: [AiringEpisode])] {
+        let start = Self.day(Self.pastDays, after: Date())
         let end = Self.day(Self.window, after: Date())
-        return days.filter { $0.date < end }
+        return days.filter { $0.date >= start && $0.date < end }
+    }
+
+    #if os(tvOS)
+    private static let pastDays = 0
+    #else
+    private static let pastDays = -6
+    #endif
+
+    /// The day open until one is picked: today, or the next with something on it.
+    static func opening(_ days: [(date: Date, episodes: [AiringEpisode])], now: Date = Date()) -> (date: Date, episodes: [AiringEpisode])? {
+        let today = Calendar.current.startOfDay(for: now)
+        return days.first { $0.date >= today } ?? days.last
     }
 
     /// Whichever schedule the source can give.
@@ -264,7 +326,7 @@ final class UpcomingCalendarViewModel: ObservableObject {
                 .airingSchedule(within: Self.window)
                 .compactMap { entry in
                     // shortcut: MyAnimeList doesn't say when a show ends, so its slot repeats in
-                    // every later week; leave finished ones out if it ever gives an end date.
+                    // every other week; leave finished ones out if it ever gives an end date.
                     guard let airsAt = Self.weeklySlot(entry.airsAt, from: start, to: end) else { return nil }
                     return AiringEpisode(
                         media: MALOfficialDiscoveryService.shared.mapToMedia(entry.node),
@@ -277,7 +339,8 @@ final class UpcomingCalendarViewModel: ObservableObject {
                 AiringEpisode(
                     media: AniListProvider.shared.mapMedia($0.media),
                     episode: $0.episode,
-                    airingAt: $0.airingAt
+                    airingAt: $0.airingAt,
+                    country: $0.media.countryOfOrigin
                 )
             }
         case .simkl(let kind):
@@ -289,12 +352,13 @@ final class UpcomingCalendarViewModel: ObservableObject {
         }
     }
 
-    /// The ids "My library" matches: the tracker's media ids, or the Simkl ids of the kind's
-    /// Simkl library — the saved copy where there is one, as Simkl asks reads to be rationed.
-    private func fetchLibraryIDs(_ source: Source) async -> Set<Int> {
+    /// The titles "My library" matches and the lists they're on: by the tracker's media ids, or the
+    /// Simkl ids of the kind's Simkl library — the saved copy where there is one, as Simkl asks reads to be rationed.
+    private func fetchLibraryStatuses(_ source: Source) async -> [Int: MediaListStatus] {
         switch source {
         case .anilist, .mal:
-            return Set((try? await ProviderManager.shared.primary?.fetchLibrary())?.map(\.media.id) ?? [])
+            let entries = (try? await ProviderManager.shared.primary?.fetchLibrary()) ?? []
+            return Dictionary(entries.map { ($0.media.id, $0.status) }) { first, _ in first }
         case .simkl(let kind):
             let service = SimklLibraryService.shared
             let entries: [LibraryEntry]?
@@ -303,7 +367,7 @@ final class UpcomingCalendarViewModel: ObservableObject {
             } else {
                 entries = try? await service.fetchLibrary(kind)
             }
-            return Set(entries?.map(\.id) ?? [])
+            return Dictionary((entries ?? []).map { ($0.id, $0.status) }) { first, _ in first }
         }
     }
 
@@ -313,17 +377,23 @@ final class UpcomingCalendarViewModel: ObservableObject {
 
     /// The day the calendar has open: the one picked, or the first with anything on it.
     func calendarDay(_ picked: Date?) -> Date {
-        picked ?? days.first?.date ?? Calendar.current.startOfDay(for: Date())
+        picked ?? Self.opening(days)?.date ?? Calendar.current.startOfDay(for: Date())
     }
 
-    var canFilterByLibrary: Bool { !libraryIDs.isEmpty }
+    var canFilterByLibrary: Bool { !library.isEmpty }
 
-    private func inLibrary(_ entry: AiringEpisode) -> Bool {
-        libraryIDs.contains(entry.libraryID ?? entry.media.id)
+    /// The countries on the schedule, Japan's first as by far the most.
+    var countries: [String] {
+        Set(all.compactMap(\.country)).sorted { ($0 == "JP" ? "" : $0) < ($1 == "JP" ? "" : $1) }
     }
+
+    /// The list a title is on; nil when it isn't followed.
+    func status(_ entry: AiringEpisode) -> MediaListStatus? { library[entry.libraryID ?? entry.media.id] }
+
+    private func inLibrary(_ entry: AiringEpisode) -> Bool { status(entry) != nil }
 
     private func rebuild() {
-        let visible = libraryOnly ? all.filter(inLibrary) : all
+        let visible = all.filter { (!libraryOnly || inLibrary($0)) && (country == nil || $0.country == country) }
         let grouped = Dictionary(grouping: visible) {
             Calendar.current.startOfDay(for: $0.airingAt)
         }
@@ -331,7 +401,7 @@ final class UpcomingCalendarViewModel: ObservableObject {
         days = grouped
             .map { day in
                 // Simkl's days run to hundreds of airings; the trackers' are anime only.
-                let rows = isSimkl ? SimklUpcoming.busiest(day.value, library: libraryIDs) : day.value
+                let rows = isSimkl ? SimklUpcoming.busiest(day.value, library: Set(library.keys)) : day.value
                 return (date: day.key, episodes: rows.sorted(by: AiringEpisode.soonestFirst))
             }
             .sorted { $0.date < $1.date }
@@ -436,17 +506,29 @@ struct UpcomingCalendarView: View {
             }
             #endif
             ToolbarItem(placement: .primaryAction) {
-                if vm.canFilterByLibrary {
-                    Button {
-                        vm.libraryOnly.toggle()
-                    } label: {
-                        Label("common.my_library", icon: vm.libraryOnly ? "bookmark.fill" : "bookmark")
-                    }
-                }
+                if vm.canFilterByLibrary || vm.countries.count > 1 { filterMenu }
             }
         }
         .task(id: LoadID(kind: vm.simklKind, showsCalendar: showsCalendar)) {
             await vm.open(withCalendar: showsCalendar)
+        }
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            if vm.canFilterByLibrary {
+                Toggle(isOn: $vm.libraryOnly) { Label("common.my_library", icon: "bookmark") }
+            }
+            if vm.countries.count > 1 {
+                Picker("home.country", selection: $vm.country) {
+                    Text("home.all_countries").tag(String?.none)
+                    ForEach(vm.countries, id: \.self) { code in
+                        Text(Locale.current.localizedString(forRegionCode: code) ?? code).tag(String?.some(code))
+                    }
+                }
+            }
+        } label: {
+            Label("shared.filter", icon: vm.libraryOnly ? "bookmark.fill" : "line.3.horizontal.decrease")
         }
     }
 
@@ -458,7 +540,7 @@ struct UpcomingCalendarView: View {
             if showsCalendar {
                 FullScreenScheduleCalendar(vm: vm, selectedDay: $selectedDay) { await refresh() }
             } else {
-                FullScreenSchedule(days: vm.week, selectedDay: $selectedDay) { await refresh() }
+                FullScreenSchedule(days: vm.week, status: vm.status, selectedDay: $selectedDay) { await refresh() }
             }
         } else {
             dayPage
@@ -481,7 +563,7 @@ struct UpcomingCalendarView: View {
     #if os(tvOS)
     private var list: some View {
         List {
-            ForEach(vm.days, id: \.date) { day in
+            ForEach(vm.week, id: \.date) { day in
                 Section {
                     ForEach(day.episodes) { entry in
                         NavigationLink {
@@ -531,7 +613,7 @@ struct UpcomingCalendarView: View {
     // MARK: - A day at a time
 
     private var current: (date: Date, episodes: [AiringEpisode])? {
-        vm.week.first { $0.date == selectedDay } ?? vm.week.first
+        vm.week.first { $0.date == selectedDay } ?? UpcomingCalendarViewModel.opening(vm.week)
     }
 
     /// The calendar with the picked day's broadcasts as cards under it.
@@ -541,7 +623,7 @@ struct UpcomingCalendarView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 ScheduleCalendar(days: UpcomingCalendarViewModel.calendarDays(), episodes: vm.episodesByDay, selected: day,
-                                 cellRatio: 1, highlight: vm.highlight) { picked in
+                                 cellRatio: 1, status: vm.status, highlight: vm.highlight) { picked in
                     withAnimation(.easeInOut(duration: 0.2)) { selectedDay = picked }
                 }
                 .frame(maxWidth: 620)
@@ -573,11 +655,12 @@ struct UpcomingCalendarView: View {
         ScrollView {
             if let current {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    if let next = current.episodes.first {
+                    let next = AiringEpisode.lead(of: current.episodes)
+                    if let next {
                         link(next) { nextCard(next) }
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 12)], spacing: 10) {
-                        ForEach(current.episodes.dropFirst()) { entry in
+                        ForEach(current.episodes.filter { $0.id != next?.id }) { entry in
                             link(entry) { card(entry) }
                         }
                     }
@@ -594,7 +677,19 @@ struct UpcomingCalendarView: View {
         #endif
     }
 
+    /// Opened on today, with the last days to its left.
     private var weekStrip: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) { weekDays }
+                .onAppear { proxy.scrollTo(current?.date, anchor: .leading) }
+                .onChangeOf(vm.week.count) { _ in proxy.scrollTo(current?.date, anchor: .leading) }
+        }
+        .frame(maxWidth: 760)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+    }
+
+    private var weekDays: some View {
         HStack(spacing: 4) {
             ForEach(vm.week, id: \.date) { day in
                 let isOn = day.date == current?.date
@@ -615,19 +710,17 @@ struct UpcomingCalendarView: View {
                             .background(Color.primary.opacity(isOn ? 0.12 : 0), in: Circle())
                             .overlay(Circle().strokeBorder(Color.primary.opacity(isOn ? 0.6 : 0), lineWidth: 1.5))
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(width: 48)
                     .contentShape(Rectangle())
                 }
                 .pressable()
                 .accessibilityLabel(Self.dayLabel(for: day.date))
                 .accessibilityAddTraits(isOn ? .isSelected : [])
+                .id(day.date)
             }
         }
-        .frame(maxWidth: 560)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .frame(maxWidth: .infinity)
-        .background(.bar)
     }
 
     private func link<Label: View>(_ entry: AiringEpisode, @ViewBuilder label: () -> Label) -> some View {
@@ -670,9 +763,12 @@ struct UpcomingCalendarView: View {
                 .frame(width: 56, height: 80)
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
-                CardTitle(entry.media.title.displayTitle)
-                    .font(.subheadline.weight(.semibold))
-                Text(entry.caption)
+                HStack(spacing: 6) {
+                    StatusDot(status: vm.status(entry))
+                    CardTitle(entry.media.title.displayTitle)
+                        .font(.subheadline.weight(.semibold))
+                }
+                Text(entry.bandCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -692,16 +788,38 @@ struct UpcomingCalendarView: View {
     }
     #endif
 
-    /// "Today" and "Tomorrow" read faster than a date when they apply; everything else gets its
-    /// weekday, since a week never repeats one.
+    /// "Today" and "Tomorrow" read faster than a date when they apply; the week ahead gets its
+    /// weekdays, and the days behind it, which have the same names, their date too.
     static func dayLabel(for date: Date, now: Date = Date()) -> String {
         let calendar = Calendar.current
         if calendar.isDate(date, inSameDayAs: now) { return String(localized: "shared.today") }
         if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
            calendar.isDate(date, inSameDayAs: tomorrow) { return String(localized: "home.tomorrow") }
+        if date < calendar.startOfDay(for: now) {
+            guard let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) else {
+                return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+            }
+            let formatter = DateFormatter()
+            formatter.dateStyle = .medium
+            formatter.doesRelativeDateFormatting = true
+            formatter.formattingContext = .standalone
+            return formatter.string(from: date)
+        }
         let formatter = DateFormatter()
         formatter.dateFormat = "EEEE"
         return formatter.string(from: date)
+    }
+}
+
+/// Marks a followed title, in the colour of the list it's on.
+struct StatusDot: View {
+    let status: MediaListStatus?
+
+    var body: some View {
+        if let status {
+            Circle().fill(status.color).frame(width: 8, height: 8)
+                .accessibilityLabel(status.displayName)
+        }
     }
 }
 

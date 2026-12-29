@@ -125,6 +125,16 @@ enum AirPlaySubtitles {
         return out
     }
 
+    /// `cues` as SRT, for mpv to draw when the player's own overlay can't be seen.
+    static func srt(cues: [SubtitleCue]) -> String {
+        cues.enumerated().map { index, cue in
+            let times = [cue.start, cue.end].map { timestamp($0).replacingOccurrences(of: ".", with: ",") }
+            // A blank line inside a cue would end it early.
+            let text = cue.text.components(separatedBy: .newlines).filter { !$0.isEmpty }.joined(separator: "\n")
+            return "\(index + 1)\n\(times[0]) --> \(times[1])\n\(text)\n"
+        }.joined(separator: "\n")
+    }
+
     private static func timestamp(_ seconds: Double) -> String {
         let ms = Int((max(seconds, 0) * 1_000).rounded())
         return String(format: "%02d:%02d:%02d.%03d", ms / 3_600_000, ms / 60_000 % 60, ms / 1_000 % 60, ms % 1_000)

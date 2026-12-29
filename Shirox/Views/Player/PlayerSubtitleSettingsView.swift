@@ -133,7 +133,7 @@ struct PlayerSubtitleSettingsView: View {
                                     .monospacedDigit()
                                     .frame(maxWidth: .infinity)
                             }
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(.tint)
                         }
                     }
                     .buttonStyle(.bordered)
@@ -145,12 +145,12 @@ struct PlayerSubtitleSettingsView: View {
                             .onSubmit(applyExactDelay)
                         Button("settings.set", action: applyExactDelay)
                             .disabled(PlayerSubtitleMenu.parseDelay(exactDelay) == nil)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(.tint)
                         Button("common.reset") {
                             settings.delaySeconds = 0
                             exactDelay = ""
                         }
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(.tint)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -170,10 +170,8 @@ struct PlayerSubtitleSettingsView: View {
             }
             // tvOS has no document picker, nor files to pick.
             #if !os(tvOS)
-            .fileImporter(isPresented: $showImporter,
-                          allowedContentTypes: Self.subtitleTypes,
-                          allowsMultipleSelection: false) { result in
-                if case .success(let urls) = result, let url = urls.first,
+            .importsFile(isPresented: $showImporter, types: Self.subtitleTypes) { result in
+                if case .success(let url) = result,
                    let track = LocalPlaybackCoordinator.shared.importSubtitle(from: url) {
                     onImport?(track)
                     dismiss()
@@ -211,7 +209,7 @@ struct PlayerSubtitleSettingsView: View {
                 Spacer()
                 if isActive {
                     IconView("checkmark")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(.tint)
                         .font(.system(size: 14, weight: .semibold))
                 }
             }

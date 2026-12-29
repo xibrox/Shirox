@@ -253,9 +253,12 @@ private struct FullScreenHomePage: View {
     let isLast: Bool
 
     @State private var tint = ArtworkTint.neutral
+    /// Read so that picking another colour in Settings redraws the page behind it.
+    @AppStorage(AppTint.key) private var appTint = AppTint.monochrome.rawValue
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        _ = appTint
+        return ZStack(alignment: .bottom) {
             FullScreenArtwork(imageURL: ownImageURL, tvdbID: tvdbID, tint: $tint)
                 .overlay {
                     LinearGradient(stops: [.init(color: tint.shade.opacity(0), location: 0.42),
@@ -303,13 +306,13 @@ private struct FullScreenHomePage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 ZStack {
                     if isLoading {
-                        ProgressView().tint(tint.shade)
+                        ProgressView().tint(tint.onAccent)
                     } else {
                         IconView(isReading ? "book.fill" : "play.fill")
                             .font(.system(size: 24, weight: .bold))
                     }
                 }
-                .foregroundStyle(tint.shade)
+                .foregroundStyle(tint.onAccent)
                 .frame(width: 64, height: 64)
                 .background(tint.accent, in: Circle())
                 .accessibilityHidden(true)

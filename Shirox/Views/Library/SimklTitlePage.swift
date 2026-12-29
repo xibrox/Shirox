@@ -407,7 +407,7 @@ struct SimklTitlePage: View {
             if let entry {
                 circleButton(systemImage: "square.and.pencil") { editing = entry }
                     .zoomSource("edit", in: editZoom, cornerRadius: 23)
-            } else {
+            } else if SimklAuthManager.shared.isLoggedIn {
                 Menu {
                     ForEach(LibrarySource.simkl.statuses(in: MediaListStatus.allCases, for: kind)) { status in
                         Button(status.displayName) { Task { await save(status: status, plan: nil) } }
@@ -982,6 +982,10 @@ struct SimklTitlePage: View {
 
     /// One write for this title through the durable queue; the page and the list's copy show it at once.
     private func save(status: MediaListStatus, plan: SimklEpisodePlan?) async {
+        guard SimklAuthManager.shared.isLoggedIn else {
+            message = String(localized: "library.sign_in_to_simkl_to_track")
+            return
+        }
         guard !SimklAuthManager.shared.needsReauthorization else {
             message = SimklError.readOnly.localizedDescription
             return

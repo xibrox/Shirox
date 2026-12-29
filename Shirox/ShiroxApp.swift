@@ -156,6 +156,9 @@ struct ShiroxApp: App {
         // Before any view reads `syncTargets`: seeds it from `dualSync` on the first launch after upgrade.
         SyncTargets.migrateIfNeeded()
         PendingWriteQueue.shared.register(sink: LibraryWriteSink())
+        #if !os(tvOS)
+        DiscordPresence.shared.endLeftoverSession()
+        #endif
         LocalLibraryManager.shared.syncFromContinueWatching()
         // Adult modules installed before Shirox refused them go, once their sites can be checked.
         HostBlocklist.shared.loadIfNeeded {
@@ -213,7 +216,14 @@ struct ShiroxApp: App {
                         // been away a while — activity checks are charged to the user's own
                         // request budget. Nothing polls; this is activation-driven only.
                         Task { await SimklLibraryService.shared.refreshOnActivation() }
+                        Task { await ICloudSync.shared.syncIfOn() }
                     case .background, .inactive:
+                        // The Mac app only counts as in the background once it's hidden.
+                        #if os(macOS)
+                        Task { await ICloudSync.shared.syncIfOn() }
+                        #else
+                        if phase == .background { Task { await ICloudSync.shared.syncIfOn() } }
+                        #endif
                         SimklLibraryService.shared.noteEnteredBackground()
                     @unknown default:
                         break

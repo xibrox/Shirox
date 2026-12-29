@@ -116,7 +116,6 @@ struct ProviderMenuButton: View {
     @AppStorage(ProviderMenuStyle.key) private var style = ProviderMenuStyle.iconAndName
     @ObservedObject private var manager = ProviderManager.shared
     @ObservedObject private var discovery = DiscoverySource.shared
-    @ObservedObject private var simklAuth = SimklAuthManager.shared
 
     /// What Home and Search come from: Simkl when chosen, else the first of the chain.
     private var shown: ProviderType {
@@ -178,10 +177,7 @@ struct ProviderMenuButton: View {
             ForEach(ProviderType.userProviders, id: \.self) { type in
                 Button { discovery.chooseProvider(type) } label: { label(type) }
             }
-            // Home and Search from Simkl — offered while signed in, as its search needs the account.
-            if simklAuth.isLoggedIn {
-                Button { discovery.chooseSimkl() } label: { label(.simkl) }
-            }
+            Button { discovery.chooseSimkl() } label: { label(.simkl) }
         } label: {
             #if os(macOS)
             let providerLabel = Label { Text(shown.displayName) } icon: {

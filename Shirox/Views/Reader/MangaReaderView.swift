@@ -749,7 +749,7 @@ struct MangaReaderView: View {
                     Button { toggleAutoScroll() } label: {
                         IconView(isAutoScrolling ? "pause.fill" : "play.fill")
                             .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(artworkTint.shade)
+                            .foregroundStyle(artworkTint.onAccent)
                             .frame(width: 50, height: 50)
                             .background(artworkTint.accent, in: Circle())
                     }

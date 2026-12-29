@@ -127,7 +127,7 @@ struct ModuleScriptEditorView: View {
         } message: {
             Text(problem ?? "")
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.javaScript, .plainText]) { result in
+        .importsFile(isPresented: $showImporter, types: [.javaScript, .plainText, .data]) { result in
             switch result {
             case .success(let url): importScript(from: url)
             case .failure(let error): problem = error.localizedDescription

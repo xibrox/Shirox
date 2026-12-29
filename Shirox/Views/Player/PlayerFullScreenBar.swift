@@ -11,6 +11,8 @@ struct PlayerFullScreenControls {
     var onForward: () -> Void
     /// The quality picked by hand; nil on Auto.
     var qualityLabel: String?
+    /// Pressing the title opens Video Details; nil when there are none.
+    var onTitle: (() -> Void)?
 }
 
 /// On a phone held upright, moves the picture up from the middle.
@@ -42,7 +44,7 @@ extension PlayerBottomBar {
 
     private func upright(_ controls: PlayerFullScreenControls) -> some View {
         VStack(alignment: .leading, spacing: 18) {
-            title(size: 40, tint: controls.tint)
+            pressableTitle(controls, size: 40)
             slider(controls, timesBesideLine: false)
             HStack {
                 jumpButton
@@ -59,7 +61,7 @@ extension PlayerBottomBar {
     private func sideways(_ controls: PlayerFullScreenControls) -> some View {
         VStack(spacing: 4) {
             HStack(alignment: .bottom, spacing: 24) {
-                title(size: 34, tint: controls.tint)
+                pressableTitle(controls, size: 34)
                 Spacer(minLength: 0)
                 transport(controls, playSize: 64, iconSize: 27, spacing: 24)
             }
@@ -69,6 +71,16 @@ extension PlayerBottomBar {
                 jumpButton
                 nextButton(showsText: true)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func pressableTitle(_ controls: PlayerFullScreenControls, size: CGFloat) -> some View {
+        if let onTitle = controls.onTitle {
+            Button(action: onTitle) { title(size: size, tint: controls.tint).contentShape(Rectangle()) }
+                .accessibilityHint("player.video_details")
+        } else {
+            title(size: size, tint: controls.tint)
         }
     }
 
@@ -88,6 +100,7 @@ extension PlayerBottomBar {
                     .foregroundStyle(.white)
                     .lineLimit(isPortrait ? 2 : 1)
                     .minimumScaleFactor(0.6)
+                    .multilineTextAlignment(.leading)
             }
         }
         .shadow(color: .black.opacity(0.35), radius: 8)
@@ -116,7 +129,7 @@ extension PlayerBottomBar {
                 IconView(controls.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: playSize * 0.4, weight: .bold))
                     .animation(nil, value: controls.isPlaying)
-                    .foregroundStyle(controls.tint.shade)
+                    .foregroundStyle(controls.tint.onAccent)
                     .frame(width: playSize, height: playSize)
                     .background(controls.tint.accent, in: Circle())
             }

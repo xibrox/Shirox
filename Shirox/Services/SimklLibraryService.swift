@@ -273,7 +273,46 @@ final class SimklLibraryService {
             }
         }
         if let failure { throw failure }
+        await nameAnime()
         return cachedLibrary(kind) ?? []
+    }
+
+    /// Simkl's list names an anime once, in romaji for most, whatever the title language in
+    /// Settings (reported). AniList has every name by MyAnimeList id; they're kept in the copy.
+    ///
+    /// shortcut: 200 titles a time, so a long list never waits on AniList's limit. The rest get
+    /// theirs the next times the list opens.
+    func nameAnime() async {
+        guard let library = cachedLibrary(.anime) else { return }
+        let wanted = library.filter(Self.needsNames).prefix(200).compactMap(\.media.idMal)
+        guard !wanted.isEmpty else { return }
+        var names: [Int: MediaTitle?] = [:]
+        for start in stride(from: 0, to: wanted.count, by: 50) {
+            let ids = Array(wanted[start..<min(start + 50, wanted.count)])
+            guard let found = await AniListService.shared.titles(malIDs: ids) else { break }
+            for id in ids {
+                names[id] = .some(found[id].map { MediaTitle(romaji: $0.romaji, english: $0.english, native: $0.native) })
+            }
+        }
+        // Read again: it may have changed while AniList answered.
+        guard !names.isEmpty, let current = cachedLibrary(.anime) else { return }
+        store(Self.named(current, with: names))
+    }
+
+    /// Simkl's one name stands in both places until AniList was asked.
+    nonisolated static func needsNames(_ entry: LibraryEntry) -> Bool {
+        entry.media.idMal != nil && entry.media.title.english != nil && entry.media.title.english == entry.media.title.romaji
+            && entry.media.title.native == nil
+    }
+
+    /// `names` holds nil for a title AniList doesn't have: it keeps Simkl's, and isn't asked again.
+    nonisolated static func named(_ entries: [LibraryEntry], with names: [Int: MediaTitle?]) -> [LibraryEntry] {
+        entries.map { entry in
+            guard needsNames(entry), let mal = entry.media.idMal, let name = names[mal] else { return entry }
+            var entry = entry
+            entry.media.title = name ?? MediaTitle(romaji: entry.media.title.romaji, english: nil, native: nil)
+            return entry
+        }
     }
 
     /// Brings one kind's copy up to date. Its saved stamps move only once every read it needed
@@ -334,7 +373,11 @@ final class SimklLibraryService {
     /// minutes away — both of which have their own paths. A kind never checked is read now: a copy
     /// holding only a title added from search is not the user's library.
     func displayLibrary(_ kind: MediaKind = .anime) async throws -> [LibraryEntry] {
-        if let copy = cachedLibrary(kind), Self.savedStamps(for: kind) != nil { return copy }
+        if let copy = cachedLibrary(kind), Self.savedStamps(for: kind) != nil {
+            guard kind == .anime else { return copy }
+            await nameAnime()
+            return cachedLibrary(kind) ?? copy
+        }
         return try await fetchLibrary(kind)
     }
 

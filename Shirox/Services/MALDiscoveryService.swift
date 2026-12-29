@@ -2,13 +2,16 @@ import Foundation
 
 /// Where the unofficial MyAnimeList API is served from.
 ///
-/// Two hosts, tried in order, because each has been observed failing in a different way and
-/// neither is dependable alone:
+/// Several hosts, tried in order, because each has been observed failing in a different way and
+/// none is dependable alone:
 ///
 /// * `api.jikan.moe` is the real thing and serves everything except the `genres` filter, which
 ///   it answers with 504. It also goes through spells of returning 504 more widely.
+/// * `api.tenrai.org` is a separate server with the same answers.
 /// * The community mirror stays up when Jikan doesn't and handles search fine, but returns an
 ///   empty set for `/top/anime` — the endpoint behind the Home rows — so it cannot be primary.
+/// * `jikan.lucashdo.com` (jikan-edge) reads MyAnimeList itself, and names its fields and some
+///   parameters its own way; `edgeQuery` and `jikanShape` translate.
 ///
 /// Upstream leads and the mirror covers its outages. Both are third-party as far as this app is
 /// concerned: MyAnimeList *discovery* traffic passes through whichever answers. Library reads
@@ -16,16 +19,68 @@ import Foundation
 enum JikanAPI {
     static let allHosts = [
         URL(string: "https://api.jikan.moe/v4")!,
-        URL(string: "https://jikan.simplepostrequest.workers.dev/v4")!
+        URL(string: "https://api.tenrai.org/v1")!,
+        URL(string: "https://jikan.simplepostrequest.workers.dev/v4")!,
+        edge
     ]
+    static let edge = URL(string: "https://jikan.lucashdo.com/v1")!
+
+    /// `items` as jikan-edge takes them: it refuses a request with a parameter it doesn't know.
+    static func edgeQuery(_ path: String, _ items: [URLQueryItem]) -> [URLQueryItem] {
+        switch path {
+        case "anime": return items
+        // The season comes as one list.
+        case "seasons/now": return []
+        default: return items.filter { $0.name != "sfw" }
+        }
+    }
+
+    /// jikan-edge's answer in Jikan's shape: `titleEnglish` as `title_english`, and the images,
+    /// episode numbers and relations where Jikan has them.
+    static func jikanShape(_ data: Data) throws -> Data {
+        func convert(_ value: Any) -> Any {
+            if let list = value as? [Any] { return list.map(convert) }
+            guard let object = value as? [String: Any] else { return value }
+            var result: [String: Any] = [:]
+            for (key, value) in object { result[snakeCase(key)] = convert(value) }
+            if let image = object["imageUrl"] as? String {
+                let large = (object["images"] as? [String: Any])?["large"] as? String
+                result["images"] = ["jpg": ["image_url": image, "large_image_url": large ?? largeImage(image)]]
+            } else {
+                result["images"] = nil
+            }
+            if result["mal_id"] == nil, let number = object["number"] { result["mal_id"] = number }
+            if let relations = object["relations"] as? [[String: Any]] {
+                result["relations"] = relations.compactMap { item -> [String: Any]? in
+                    guard let relation = item["relation"], let id = item["malId"] else { return nil }
+                    return ["relation": relation,
+                            "entry": [["mal_id": id, "name": item["title"] ?? "", "type": item["type"] ?? ""]]]
+                }
+            }
+            return result
+        }
+        return try JSONSerialization.data(withJSONObject: convert(try JSONSerialization.jsonObject(with: data)))
+    }
+
+    private static func snakeCase(_ key: String) -> String {
+        key.reduce(into: "") { result, letter in
+            if letter.isUppercase { result += "_" + letter.lowercased() } else { result.append(letter) }
+        }
+    }
+
+    /// MyAnimeList's large picture has an "l" before its ending.
+    private static func largeImage(_ address: String) -> String {
+        guard let dot = address.lastIndex(of: "."), !address[..<dot].hasSuffix("l") else { return address }
+        return address[..<dot] + "l" + address[dot...]
+    }
 
     private static let preferredKey = "jikanPreferredHost"
 
     /// Hosts in the order they should be tried, most-recently-successful first.
     ///
     /// A fixed order costs real time once a host goes down: three retries against a dead
-    /// primary before the working one is even attempted, on every request. Both hosts have now
-    /// been observed both healthy and failing, so neither deserves to be permanently first —
+    /// primary before the working one is even attempted, on every request. The hosts have
+    /// been observed both healthy and failing, so none deserves to be permanently first —
     /// whichever last answered leads, and the order corrects itself as they recover.
     static var hosts: [URL] {
         guard let remembered = UserDefaults.standard.string(forKey: preferredKey),
@@ -42,13 +97,12 @@ enum JikanAPI {
         Logger.shared.log("[MAL] Preferring \(host.host ?? "host") for subsequent requests", type: "Provider")
     }
 
-    /// The host used when no failover is involved.
-    static var base: URL { hosts[0] }
+    /// The host used when no failover is involved: one that answers the way Jikan does.
+    static var base: URL { hosts.first { $0 != edge } ?? allHosts[0] }
 }
 
 final class MALDiscoveryService {
     nonisolated(unsafe) static let shared = MALDiscoveryService()
-    private let base = JikanAPI.base
     private let session: URLSession = {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 15
@@ -195,7 +249,8 @@ final class MALDiscoveryService {
         guard var components = URLComponents(url: host.appendingPathComponent(path), resolvingAgainstBaseURL: false) else {
             throw URLError(.badURL)
         }
-        components.queryItems = [URLQueryItem(name: "sfw", value: "true")] + queryItems
+        let items = [URLQueryItem(name: "sfw", value: "true")] + queryItems
+        components.queryItems = host == JikanAPI.edge ? JikanAPI.edgeQuery(path, items) : items
         guard let url = components.url else { throw URLError(.badURL) }
         let (data, response) = try await session.data(from: url)
         if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
@@ -208,7 +263,8 @@ final class MALDiscoveryService {
             if status >= 500 || status == 429 { throw ProviderError.serverError(status) }
         }
         var seen = Set<Int>()
-        return try JSONDecoder().decode(JikanPage<JikanAnime>.self, from: data).data.filter {
+        let answer = host == JikanAPI.edge ? try JikanAPI.jikanShape(data) : data
+        return try JSONDecoder().decode(JikanPage<JikanAnime>.self, from: answer).data.filter {
             guard $0.mal_id > 0 else { return false }
             guard let imgUrl = $0.images?.jpg?.image_url, !imgUrl.isEmpty, !imgUrl.contains("qm_50") else { return false }
             return seen.insert($0.mal_id).inserted
@@ -231,7 +287,8 @@ final class MALDiscoveryService {
             }
             if status >= 500 || status == 429 { throw ProviderError.serverError(status) }
         }
-        return try JSONDecoder().decode(JikanSingle<JikanAnime>.self, from: data).data
+        let answer = host == JikanAPI.edge ? try JikanAPI.jikanShape(data) : data
+        return try JSONDecoder().decode(JikanSingle<JikanAnime>.self, from: answer).data
     }
 
     // MARK: - Public API
@@ -316,12 +373,29 @@ final class MALDiscoveryService {
     /// since MyAnimeList files Mecha, Music, Psychological and Mahou Shoujo as themes.
     func discover(genre: String?, sort: DiscoverSort, page: Int) async throws -> [JikanAnime] {
         guard let genre else { return try await rankedPage(sort: sort, page: page) }
+        // One host for the whole scan: jikan-edge's lists have no genres to match, and its filter works.
+        return try await withFailover { host in try await genrePage(host: host, genre: genre, sort: sort, page: page) }
+    }
 
+    private func genrePage(host: URL, genre: String, sort: DiscoverSort, page: Int) async throws -> [JikanAnime] {
+        if host == JikanAPI.edge {
+            guard let id = DiscoverGenre.malID(for: genre) else { return [] }
+            return try await fetchList(host: host, path: "anime", queryItems: [
+                URLQueryItem(name: "genres", value: "\(id)"),
+                URLQueryItem(name: "order_by", value: sort.jikanOrderBy),
+                URLQueryItem(name: "sort", value: sort.jikanDirection),
+                URLQueryItem(name: "limit", value: "\(Self.rankedPageSize)"),
+                URLQueryItem(name: "page", value: "\(page)")
+            ])
+        }
         var matches: [JikanAnime] = []
         let firstPage = (page - 1) * Self.genreScanDepth + 1
         for sourcePage in firstPage..<(firstPage + Self.genreScanDepth) {
-            let batch = try await rankedPage(sort: sort, page: sourcePage)
-            if batch.isEmpty { break }
+            let batch = try await rankedPage(host: host, sort: sort, page: sourcePage)
+            if batch.isEmpty {
+                if sourcePage == 1 { throw ProviderError.serverError(503) }
+                break
+            }
             matches += batch.filter { Self.combinedGenres($0)?.contains(genre) == true }
         }
         return matches
@@ -365,13 +439,20 @@ final class MALDiscoveryService {
 
     /// Fetches episode titles from Jikan (up to 100 per page).
     func episodes(malId: Int, page: Int = 1) async throws -> [JikanEpisode] {
-        guard var components = URLComponents(url: base.appendingPathComponent("anime/\(malId)/episodes"),
+        try await withFailover { host in try await episodes(host: host, malId: malId, page: page) }
+    }
+
+    private func episodes(host: URL, malId: Int, page: Int) async throws -> [JikanEpisode] {
+        guard var components = URLComponents(url: host.appendingPathComponent("anime/\(malId)/episodes"),
                                              resolvingAgainstBaseURL: false) else { throw URLError(.badURL) }
         components.queryItems = [URLQueryItem(name: "page", value: "\(page)")]
         guard let url = components.url else { throw URLError(.badURL) }
         let (data, response) = try await session.data(from: url)
-        if let http = response as? HTTPURLResponse, http.statusCode == 429 { throw ProviderError.serverError(429) }
-        return try JSONDecoder().decode(JikanPage<JikanEpisode>.self, from: data).data
+        if let http = response as? HTTPURLResponse, http.statusCode == 429 || http.statusCode >= 500 {
+            throw ProviderError.serverError(http.statusCode)
+        }
+        let answer = host == JikanAPI.edge ? try JikanAPI.jikanShape(data) : data
+        return try JSONDecoder().decode(JikanPage<JikanEpisode>.self, from: answer).data
     }
 
     // MARK: - Mapping to shared Media

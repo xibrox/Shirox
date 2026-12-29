@@ -184,8 +184,8 @@ final class SimklAuthManager: NSObject, ObservableObject {
     /// For Simkl's cached catalog endpoints: the identification parameters and User-Agent, and
     /// deliberately **no** Authorization — Simkl asks for it to be left off so the edge can serve
     /// the response, and these calls don't count against the user's allowance.
-    func catalogRequest(path: String) -> URLRequest {
-        var request = URLRequest(url: identifiedURL(URLComponents(string: "https://api.simkl.com\(path)")) ?? Self.apiHost)
+    func catalogRequest(path: String, query: [URLQueryItem] = []) -> URLRequest {
+        var request = URLRequest(url: identifiedURL(URLComponents(string: "https://api.simkl.com\(path)"), extraQuery: query) ?? Self.apiHost)
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         return request
     }

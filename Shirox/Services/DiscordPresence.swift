@@ -2,6 +2,11 @@
 import AuthenticationServices
 import Combine
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
 
 /// What's playing or being read, as the user's Discord status. No Discord SDK and no user
 /// token: the user signs in with Discord (OAuth with PKCE, as a public client, so no server is
@@ -25,6 +30,8 @@ final class DiscordPresence: NSObject, ObservableObject, ASWebAuthenticationPres
     nonisolated static let refreshTokenAccount = "discord_refresh_token"
     private static let expiryKey = "discord_token_expiry"
     private static let usernameKey = "discord_username"
+    /// The open session's token, so one left behind when the app was killed ends at the next launch.
+    nonisolated private static let sessionKey = "discord_session_token"
     private static let api = URL(string: "https://discord.com/api/v10")!
     /// A headless session ends by itself after 20 minutes; it's renewed well before that.
     private static let renewInterval: TimeInterval = 10 * 60
@@ -40,7 +47,16 @@ final class DiscordPresence: NSObject, ObservableObject, ASWebAuthenticationPres
     private var authSession: ASWebAuthenticationSession?
     private var anchor: ASPresentationAnchor?
     /// The headless session's token, to update and end it.
-    private var sessionToken: String?
+    private var sessionToken: String? {
+        didSet { defaults.set(sessionToken, forKey: Self.sessionKey) }
+    }
+    /// Goes up when the status is cleared: a request sent before then must not leave one behind.
+    private var generation = 0
+    /// One request at a time: two at once each opened a session, and one of them was never ended.
+    private var sending: Task<Void, Never>?
+    /// The status ended because the app went to the background with nothing playing, to show
+    /// again when it's back.
+    private var endedInBackground: Activity?
     /// What was last sent, to skip repeats: the player reports several times a second.
     private var sent: Activity?
     private var pending: Activity?
@@ -54,7 +70,82 @@ final class DiscordPresence: NSObject, ObservableObject, ASWebAuthenticationPres
     private override init() {
         super.init()
         username = UserDefaults.standard.string(forKey: Self.usernameKey)
+        observeApp()
     }
+
+    /// Ends the status the last run left behind: killed while playing, the app had no time to.
+    /// Discord kept showing it for up to 20 minutes, its timer running.
+    func endLeftoverSession() {
+        guard sessionToken == nil, let left = defaults.string(forKey: Self.sessionKey) else { return }
+        defaults.removeObject(forKey: Self.sessionKey)
+        guard isSignedIn else { return }
+        Task { try? await self.deleteSession(left) }
+    }
+
+    private func observeApp() {
+        #if canImport(UIKit)
+        let willQuit = UIApplication.willTerminateNotification
+        #else
+        let willQuit = NSApplication.willTerminateNotification
+        #endif
+        NotificationCenter.default.addObserver(forName: willQuit, object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated { DiscordPresence.shared.endBeforeQuitting() }
+        }
+        #if canImport(UIKit) && !targetEnvironment(macCatalyst)
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
+                                               object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { DiscordPresence.shared.endIfNothingPlays() }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification,
+                                               object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                guard let ended = DiscordPresence.shared.endedInBackground else { return }
+                DiscordPresence.shared.endedInBackground = nil
+                DiscordPresence.shared.show(ended)
+            }
+        }
+        #endif
+    }
+
+    /// The app is about to be gone, and with it any request still under way: this one is waited for.
+    private func endBeforeQuitting() {
+        guard let session = sessionToken, let access = keychainRead(Self.accessTokenAccount),
+              let request = try? urlRequest("users/@me/headless-sessions/delete", body: ["token": session],
+                                            token: access) else { return }
+        let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: request) { _, response, _ in
+            if (response as? HTTPURLResponse)?.statusCode ?? 0 < 300 {
+                UserDefaults.standard.removeObject(forKey: Self.sessionKey)
+            }
+            done.signal()
+        }.resume()
+        _ = done.wait(timeout: .now() + 2)
+    }
+
+    #if canImport(UIKit) && !targetEnvironment(macCatalyst)
+    /// In the background with nothing playing iOS stops the app, and nobody would end the status:
+    /// it stayed for up to 20 minutes after the app was closed (reported).
+    private func endIfNothingPlays() {
+        var time = UIBackgroundTaskIdentifier.invalid
+        let finish = {
+            UIApplication.shared.endBackgroundTask(time)
+            time = .invalid
+        }
+        time = UIApplication.shared.beginBackgroundTask { MainActor.assumeIsolated { finish() } }
+        Task {
+            // A video that doesn't go on in the background pauses a moment later.
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if UIApplication.shared.applicationState == .background, let shown = self.pending ?? self.sent,
+               !shown.keepsRunning, !self.isShowingTest {
+                let session = self.sessionToken
+                self.clear(deleting: false)
+                self.endedInBackground = shown
+                if let session { try? await self.deleteSession(session) }
+            }
+            finish()
+        }
+    }
+    #endif
 
     private var defaults: UserDefaults { .standard }
     private var isEnabled: Bool { defaults.bool(forKey: Self.enabledKey) }
@@ -121,7 +212,11 @@ final class DiscordPresence: NSObject, ObservableObject, ASWebAuthenticationPres
         "https://cdn.discordapp.com/app-icons/1375525918696669305/a1d768656bd887068ec1103230785e52.png?size=512"
 
     /// Nothing open any more: the status goes.
-    func clear() {
+    func clear() { clear(deleting: true) }
+
+    private func clear(deleting: Bool) {
+        generation += 1
+        endedInBackground = nil
         isShowingTest = false
         pending = nil
         sendTask?.cancel()
@@ -131,11 +226,22 @@ final class DiscordPresence: NSObject, ObservableObject, ASWebAuthenticationPres
         sent = nil
         guard let token = sessionToken else { return }
         sessionToken = nil
+        guard deleting else { return }
         Task { try? await self.deleteSession(token) }
     }
 
     private func show(_ activity: Activity) {
         guard isEnabled, isSignedIn else { return }
+        #if canImport(UIKit) && !targetEnvironment(macCatalyst)
+        // Paused from the lock screen: iOS stops the app next.
+        if !activity.keepsRunning, UIApplication.shared.applicationState == .background {
+            if endedInBackground == nil, sent != nil || pending != nil {
+                pending = activity
+                endIfNothingPlays()
+            }
+            return
+        }
+        #endif
         // A playing update restarts the timer every time; only a new title, line or state counts.
         if let sent, sent.sameContent(as: activity) { return }
         // The player reports twice a second. Waiting again on each report never let the wait
@@ -157,6 +263,18 @@ final class DiscordPresence: NSObject, ObservableObject, ASWebAuthenticationPres
     }
 
     private func send(_ activity: Activity) async {
+        let generation = generation
+        let previous = sending
+        let task = Task {
+            await previous?.value
+            guard generation == self.generation else { return }
+            await self.sendNow(activity)
+        }
+        sending = task
+        await task.value
+    }
+
+    private func sendNow(_ activity: Activity) async {
         do {
             do {
                 try await post(activity)
@@ -172,6 +290,8 @@ final class DiscordPresence: NSObject, ObservableObject, ASWebAuthenticationPres
             if pending?.sameContent(as: activity) == true { pending = nil }
             lastError = nil
             scheduleRenewal()
+        } catch is CancellationError {
+            // Cleared while it was on its way.
         } catch {
             lastError = error.localizedDescription
             Logger.shared.log("[Discord] Presence not set: \(error.localizedDescription)", type: "Error")
@@ -179,13 +299,19 @@ final class DiscordPresence: NSObject, ObservableObject, ASWebAuthenticationPres
     }
 
     private func post(_ activity: Activity) async throws {
+        let generation = generation
         let token = try await validAccessToken()
+        guard generation == self.generation else { throw CancellationError() }
         var body: [String: Any] = ["activities": [activity.json(applicationID: applicationID,
                                                                showsCover: showsCover)]]
         if let sessionToken { body["token"] = sessionToken }
         let data = try await request("users/@me/headless-sessions", body: body, token: token)
         if let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let session = reply["token"] as? String {
+            guard generation == self.generation else {
+                try? await deleteSession(session)
+                throw CancellationError()
+            }
             sessionToken = session
         }
     }
@@ -350,7 +476,7 @@ final class DiscordPresence: NSObject, ObservableObject, ASWebAuthenticationPres
         return Tokens(access: access, refresh: refresh, expiresIn: (json["expires_in"] as? Double) ?? 604_800)
     }
 
-    private func request(_ path: String, body: [String: Any]?, token: String) async throws -> Data {
+    private func urlRequest(_ path: String, body: [String: Any]?, token: String) throws -> URLRequest {
         var request = URLRequest(url: Self.api.appendingPathComponent(path))
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if let body {
@@ -358,6 +484,11 @@ final class DiscordPresence: NSObject, ObservableObject, ASWebAuthenticationPres
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
+        return request
+    }
+
+    private func request(_ path: String, body: [String: Any]?, token: String) async throws -> Data {
+        let request = try urlRequest(path, body: body, token: token)
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw DiscordError.http(status) }
@@ -414,6 +545,9 @@ private struct Activity: Equatable {
     let start: Date?
     /// When the progress bar is full; nil shows only the timer.
     let end: Date?
+
+    /// A video that plays, as opposed to a paused one or a manga: those stop with the app.
+    var keepsRunning: Bool { end != nil }
 
     /// The same thing shown: a timer a second further on isn't a change. With a progress bar a
     /// seek is; without one (the reader starts its timer anew on every page) only whether there

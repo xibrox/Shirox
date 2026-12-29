@@ -21,28 +21,21 @@ final class DiscoverySource: ObservableObject {
     @Published var simklKind: MediaKind {
         didSet { defaults.set(simklKind.rawValue, forKey: Self.kindKey) }
     }
-    /// Simkl chosen, and signed in to it. Signing out falls back to the chain by itself.
+    /// Simkl chosen. It works signed out too: its lists and pages are public, and only its search
+    /// isn't (see `SignedOutTitleSearch`).
     @Published private(set) var usesSimkl = false
 
     private let defaults: UserDefaults
     private let selectProvider: @MainActor (ProviderType) -> Void
-    private var signedIn = false
-    private var cancellables = Set<AnyCancellable>()
 
     init(defaults: UserDefaults = .standard,
-         signedIn: AnyPublisher<Bool, Never>? = nil,
          selectProvider: @escaping @MainActor (ProviderType) -> Void = { ProviderManager.shared.selectProvider($0) }) {
         self.defaults = defaults
         self.selectProvider = selectProvider
         choice = Choice(rawValue: defaults.string(forKey: Self.choiceKey) ?? "") ?? .providers
         let stored = MediaKind(rawValue: defaults.string(forKey: Self.kindKey) ?? "")
         simklKind = stored.flatMap { MediaKind.simklKinds.contains($0) ? $0 : nil } ?? .anime
-        (signedIn ?? SimklAuthManager.shared.$isLoggedIn.eraseToAnyPublisher())
-            .sink { [weak self] value in
-                self?.signedIn = value
-                self?.update()
-            }
-            .store(in: &cancellables)
+        update()
     }
 
     func chooseSimkl() {
@@ -70,7 +63,7 @@ final class DiscoverySource: ObservableObject {
     }
 
     private func update() {
-        let value = choice == .simkl && signedIn
+        let value = choice == .simkl
         if usesSimkl != value { usesSimkl = value }
     }
 }

@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// AniList list type. Anime lists and manga lists are separate collections.
 enum MediaListType: String {
@@ -101,6 +101,17 @@ enum MediaListStatus: String, Codable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// The dot that marks a followed title on the schedule, in the colours the trackers use.
+    var color: Color {
+        switch self {
+        case .current, .repeating: return .green
+        case .planning:  return .blue
+        case .completed: return .purple
+        case .paused:    return .orange
+        case .dropped:   return .red
+        }
+    }
+
     var displayName: String {
         switch self {
         case .current:   return String(localized: "shared.watching")
@@ -124,8 +135,8 @@ enum MediaListStatus: String, Codable, CaseIterable, Identifiable {
 }
 
 struct LibraryEntry: Identifiable, Codable, Sendable {
-    let id: Int           // provider's list entry id
-    let media: Media      // provider-agnostic media
+    var id: Int           // provider's list entry id
+    var media: Media      // provider-agnostic media
     var status: MediaListStatus
     var progress: Int     // episodes watched
     var score: Double     // display-scale value of the format it was last saved under

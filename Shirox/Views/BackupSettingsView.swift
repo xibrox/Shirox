@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 /// tvOS has no document picker, so this whole screen is iOS/Catalyst only, matching the
 /// existing gating on the Settings "Data" section.
 struct BackupSettingsView: View {
+    @ObservedObject private var iCloud = ICloudSync.shared
     @State private var includeAccounts = false
     @State private var exportedURL: URL?
     @State private var exportError: String?
@@ -28,15 +29,13 @@ struct BackupSettingsView: View {
 
     var body: some View {
         SettingsList {
+            iCloudSection
             exportSection
             importSection
             if let report { reportSection(report) }
         }
         .navigationTitle("settings.backup")
-        // One importer only: two `.fileImporter` modifiers in a single view conflict —
-        // see the note in SearchView.swift.
-        .fileImporter(isPresented: $showImporter,
-                      allowedContentTypes: Self.backupContentTypes) { result in
+        .importsFile(isPresented: $showImporter, types: Self.backupContentTypes) { result in
             handlePickedFile(result)
         }
         .confirmationDialog("settings.restore_this_backup",
@@ -61,6 +60,36 @@ struct BackupSettingsView: View {
             Button("common.ok") { exportError = nil }
         } message: {
             Text(exportError ?? "")
+        }
+    }
+
+    // MARK: - iCloud
+
+    private var iCloudSection: some View {
+        Section {
+            Toggle("settings.sync_with_icloud", isOn: Binding(get: { iCloud.isOn }, set: { iCloud.setOn($0) }))
+                .switchTint()
+            if iCloud.isOn {
+                Button("settings.sync_now") { Task { await iCloud.syncIfOn() } }
+                    .disabled(iCloud.isSyncing)
+                iCloudStatus
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text(verbatim: "iCloud")
+        } footer: {
+            Text("settings.icloud_sync_note")
+        }
+    }
+
+    @ViewBuilder
+    private var iCloudStatus: some View {
+        switch iCloud.status {
+        case .idle: EmptyView()
+        case .unavailable: Text("settings.icloud_unavailable")
+        case .tooLarge: Text("settings.icloud_too_large")
+        case .synced(let date): Text("settings.last_synced \(date.formatted(date: .omitted, time: .shortened))")
         }
     }
 

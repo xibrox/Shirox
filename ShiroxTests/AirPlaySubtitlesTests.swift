@@ -186,4 +186,20 @@ final class LocalImportTitleTests: XCTestCase {
             for: dir.appendingPathComponent("B0071143-E426-42CF-98DD-1003BB40A526.mp4")),
                        "B0071143-E426-42CF-98DD-1003BB40A526", "nothing after the UUID: keep it")
     }
+
+    /// Picture in Picture hands MPV the cues as an SRT file.
+    func testCuesAreWrittenAsSRT() {
+        let cues = [SubtitleCue(start: 1.5, end: 2, text: "One\n\nTwo"), SubtitleCue(start: 3_661.25, end: 3_662, text: "Three")]
+        XCTAssertEqual(AirPlaySubtitles.srt(cues: cues), """
+        1
+        00:00:01,500 --> 00:00:02,000
+        One
+        Two
+
+        2
+        01:01:01,250 --> 01:01:02,000
+        Three
+
+        """)
+    }
 }

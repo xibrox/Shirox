@@ -46,7 +46,7 @@ enum SimklSearch {
         for (kind, result) in results {
             switch result {
             case .success(let items):
-                let usable = items.filter { $0.simklID != nil }
+                let usable = items.filter { $0.simklID != nil || $0.tmdbID != nil }
                 if !usable.isEmpty { outcome.sections.append(SimklSearchSection(kind: kind, items: usable)) }
             case .failure(let error):
                 outcome.failedKinds.append(kind)
@@ -64,7 +64,8 @@ enum SimklSearch {
     /// whose AniList or MyAnimeList id isn't known until it's opened, is keyed by its Simkl id and
     /// shows Simkl's poster.
     static func cardMedia(_ item: SimklCatalogItem, kind: MediaKind) -> Media? {
-        guard let simklID = item.simklID else { return nil }
+        guard let id = item.simklID ?? item.tmdbID else { return nil }
+        let poster = item.poster.map { $0.hasPrefix("https:") ? $0 : SimklDiscoverMedia.posterURL($0) }
         let type: String?
         switch kind {
         case .tv:    type = Media.simklTVType
@@ -72,11 +73,11 @@ enum SimklSearch {
         default:     type = nil
         }
         return Media(
-            id: simklID, idMal: nil, provider: .simkl,
-            title: MediaTitle(romaji: nil, english: item.title ?? String(localized: "search.untitled"), native: nil),
-            coverImage: MediaCoverImage(large: item.poster.map(SimklDiscoverMedia.posterURL), extraLarge: nil),
+            id: id, idMal: nil, provider: .simkl,
+            title: MediaTitle(romaji: item.titleRomaji, english: item.title ?? String(localized: "search.untitled"), native: nil),
+            coverImage: MediaCoverImage(large: poster, extraLarge: nil),
             bannerImage: nil, description: nil, episodes: nil, status: nil, averageScore: nil, genres: nil,
-            season: nil, seasonYear: item.year, nextAiringEpisode: nil, relations: nil, type: type, format: nil)
+            season: nil, seasonYear: item.year, nextAiringEpisode: nil, relations: nil, type: type, format: nil, tmdbID: item.tmdbID)
     }
 
     /// The anime page for a Simkl anime: by the tracker's id — AniList's filled from the mapping

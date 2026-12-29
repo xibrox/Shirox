@@ -106,6 +106,12 @@ struct PlayerView: View {
     /// Set once AVPlayer has given up on something MPV then played; the rest of the session stays
     /// on MPV, since the next episode would most likely fail the same way first.
     @State private var fellBackToMPV = false
+    /// MPV took over for Picture in Picture, which shows AVPlayer's video without the subtitles
+    /// the player draws over it.
+    @State private var mpvForPictureInPicture = false
+    @State private var startsPictureInPictureWhenReady = false
+    /// mpv draws the plain-text cues into the picture, for Picture in Picture; the overlay doesn't.
+    @State private var drawsCuesInVideo = false
     /// MPV was playing when AirPlay took the route, and the native engine took over so the
     /// receiver gets the picture; MPV comes back when AirPlay ends.
     @State private var airPlayTookOverFromMPV = false
@@ -385,7 +391,14 @@ struct PlayerView: View {
                 }
                 #endif
             } else {
+                #if os(iOS)
+                // The loading screen that stays up while the stream opens, from the first frame:
+                // the engine is only made once the player is on screen, and what stood in until
+                // then flashed by.
+                videoLoadingOverlay
+                #else
                 loadingViewPlaceholder
+                #endif
             }
 
             artworkTintReader
@@ -406,7 +419,7 @@ struct PlayerView: View {
                 ClockReader(clock: clock) { clock in
                     PlayerSubtitleOverlay(
                         // On a mirrored TV they're drawn over the picture there instead.
-                        cues: subtitleRoute == .cues && !mpvOnExternalDisplay ? subtitleCues : [],
+                        cues: subtitleRoute == .cues && !mpvOnExternalDisplay && !drawsCuesInVideo ? subtitleCues : [],
                         currentTime: clock.currentTime,
                         showControls: showControls,
                         settings: subtitleSettings,
@@ -432,7 +445,8 @@ struct PlayerView: View {
             // FullScreenSeekView is a UIKit gesture view, and UIKit recognizers keep
             // firing through a SwiftUI overlay z-ordered on top — so without this the
             // Retry button never wins the tap and the tap just toggles the controls.
-            if controlsEnabled && !showStallRetry {
+            // Video Details the same: scrolling it moved and closed the player underneath.
+            if controlsEnabled && !showStallRetry && !showVideoInfo {
                 if let engine {
                     interactionLayer(engine: engine)
                 } else if castManager.isConnected {
@@ -455,6 +469,12 @@ struct PlayerView: View {
             }
 
             if showVideoInfo, !isLocked, let engine, !castManager.isConnected {
+                #if !os(tvOS)
+                // Outside the panel, a tap closes it.
+                Color.black.opacity(0.001)
+                    .onTapGesture(perform: toggleVideoInfo)
+                    .accessibilityHidden(true)
+                #endif
                 videoInfoPanel(engine: engine)
                     .transition(.opacity)
             }
@@ -572,6 +592,15 @@ struct PlayerView: View {
         .onChangeOf(isMuted) { _ in
             engine?.volume = engineVolume
         }
+        #if os(iOS)
+        .onChangeOf(showVideoInfo) { PlayerPresenter.shared.blocksDragToDismiss = $0 }
+        .onChangeOf(videoReady) { ready in
+            // MPV has the picture that Picture in Picture was waiting for.
+            guard ready, startsPictureInPictureWhenReady, let mpv = engine as? MPVEngine else { return }
+            startsPictureInPictureWhenReady = false
+            startPictureInPicture(mpv)
+        }
+        #endif
         .onChangeOf(playbackSpeed) { newSpeed in
             if castManager.isConnected {
                 castManager.setPlaybackRate(Float(newSpeed))
@@ -828,10 +857,8 @@ struct PlayerView: View {
             .adaptivePresentationDetents([.medium, .large])
         }
         #if !os(tvOS)
-        .fileImporter(isPresented: $showSubtitleImporter,
-                      allowedContentTypes: PlayerSubtitleSettingsView.subtitleTypes,
-                      allowsMultipleSelection: false) { result in
-            if case .success(let urls) = result, let url = urls.first,
+        .importsFile(isPresented: $showSubtitleImporter, types: PlayerSubtitleSettingsView.subtitleTypes) { result in
+            if case .success(let url) = result,
                let track = LocalPlaybackCoordinator.shared.importSubtitle(from: url) {
                 addImportedSubtitle(keptWithDownload(track) ?? track)
             }
@@ -1399,7 +1426,7 @@ struct PlayerView: View {
     private func videoInfoPanel(engine: any PlaybackEngine) -> some View {
         GeometryReader { geo in
             let layouts = calculateLayouts(geo: geo, isLandscape: geo.size.width > geo.size.height)
-            PlayerVideoInfoPanel(engine: engine, audioTrack: videoInfoAudioTrack(engine),
+            PlayerVideoInfoPanel(engine: engine, title: currentStream.title, audioTrack: videoInfoAudioTrack(engine),
                                  subtitle: videoInfoSubtitle,
                                  onClose: { withAnimation(.easeInOut(duration: 0.2)) { showVideoInfo = false } },
                                  maxHeight: geo.size.height - layouts.top - videoInfoTopBarHeight - 16)
@@ -1408,6 +1435,44 @@ struct PlayerView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
+
+    #if os(iOS)
+    /// Picture in Picture shows the video alone, not what the player draws over it. AVPlayer
+    /// can't have the subtitles drawn into its picture, so with some on screen MPV takes over,
+    /// from the same place, and draws them.
+    private func togglePictureInPicture() {
+        if let mpv = engine as? MPVEngine {
+            startPictureInPicture(mpv)
+            return
+        }
+        let showsSubtitles = subtitleSettings.enabled && (subtitleRoute == .cues || subtitleRoute == .assOverlay)
+        guard showsSubtitles, !Self.isAirPlayRouteActive,
+              AVPictureInPictureController.isPictureInPictureSupported() else {
+            pipTrigger += 1
+            return
+        }
+        Logger.shared.log("[PiP] Moving to MPV at \(currentTime)s, to have the subtitles in the picture", type: "Player")
+        // The same subtitles there too, rather than a track of the file's own.
+        subtitlePickedByUser = true
+        mpvForPictureInPicture = true
+        startsPictureInPictureWhenReady = true
+        if currentTime > 0 { currentContext?.resumeFrom = currentTime }
+        didSeekToResume = false
+        setupPlayer()
+    }
+
+    private func startPictureInPicture(_ mpv: MPVEngine) {
+        if !MPVPictureInPicture.shared.isActive {
+            drawsCuesInVideo = true
+            applySubtitlesToMPV()
+            MPVPictureInPicture.shared.onEnd = {
+                drawsCuesInVideo = false
+                applySubtitlesToMPV()
+            }
+        }
+        MPVPictureInPicture.shared.toggle(engine: mpv)
+    }
+    #endif
 
     private func toggleVideoInfo() {
         guard engine != nil, !castManager.isConnected else { return }
@@ -1451,11 +1516,7 @@ struct PlayerView: View {
                 MacPlayerWindowManager.shared.togglePictureInPicture()
                 #endif
                 #if os(iOS)
-                if let mpv = engine as? MPVEngine {
-                    MPVPictureInPicture.shared.toggle(engine: mpv)
-                } else {
-                    pipTrigger += 1
-                }
+                togglePictureInPicture()
                 #endif
             },
             onInfo: castManager.isConnected ? nil : toggleVideoInfo,
@@ -1561,7 +1622,8 @@ struct PlayerView: View {
             onBackward: { skip(by: -Double(skipShort)); scheduleHide() },
             onPlayPause: { togglePlayPause() },
             onForward: { skip(by: Double(skipShort)); scheduleHide() },
-            qualityLabel: hlsQualities.first { $0.bandwidth == selectedQualityBandwidth }?.label
+            qualityLabel: hlsQualities.first { $0.bandwidth == selectedQualityBandwidth }?.label,
+            onTitle: castManager.isConnected ? nil : toggleVideoInfo
         )
     }
 
@@ -1991,6 +2053,7 @@ struct PlayerView: View {
         #if os(iOS)
         CastProxyServer.shared.stop(reason: "airplay")
         MPVPictureInPicture.shared.stop()
+        PlayerPresenter.shared.blocksDragToDismiss = false
         #endif
         engine?.stop()
         saveProgress()
@@ -2592,7 +2655,7 @@ struct PlayerView: View {
         // The native player shows no picture on tvOS; MPV is the one that does.
         let kind = PlaybackEngineKind.mpv
         #else
-        let kind = fellBackToMPV
+        let kind = fellBackToMPV || (mpvForPictureInPicture && !airPlayTookOverFromMPV)
             ? PlaybackEngineKind.mpv
             : airPlayTookOverFromMPV && AirPlayRouting.handsMPVToNative(url: currentStream.url, avPlayerFailedIt: false)
             ? PlaybackEngineKind.native
@@ -2693,6 +2756,16 @@ struct PlayerView: View {
 
     @MainActor
     private func handleItemFailure(_ error: Error?) {
+        if mpvForPictureInPicture, engine is MPVEngine {
+            // It played on AVPlayer until Picture in Picture asked for MPV: back there.
+            Logger.shared.log("[PiP] MPV couldn't open this; back to AVPlayer", type: "Error")
+            mpvForPictureInPicture = false
+            startsPictureInPictureWhenReady = false
+            if currentTime > 0 { currentContext?.resumeFrom = currentTime }
+            didSeekToResume = false
+            setupPlayer()
+            return
+        }
         switch PlaybackFallback.decision(after: error, engine: engineKind,
                                          canRefetch: canRecoverStream && !isRefetchingStream,
                                          hasRefetched: refetchedAfterFailure) {
@@ -2987,6 +3060,8 @@ struct PlayerView: View {
             subtitleCues = []
             assScript = script
         }
+        // Under Picture in Picture the player's screen is away and nothing redraws to pass it on.
+        if drawsCuesInVideo { applySubtitlesToMPV() }
     }
 
     /// The headers to fetch a subtitle with: its own, else the stream's subtitle headers, else
@@ -3013,7 +3088,7 @@ struct PlayerView: View {
         if let track = selectedSubtitleTrack {
             Task {
                 do {
-                    let loaded = try await VTTSubtitlesLoader.load(from: track.url.absoluteString, headers: subtitleHeaders(track.headers))
+                    let loaded = try await loadTwice(track)
                     guard selectedSubtitleTrack?.id == track.id else { return }
                     show(loaded)
                 } catch {
@@ -3022,6 +3097,7 @@ struct PlayerView: View {
                     guard selectedSubtitleTrack?.id == track.id else { return }
                     subtitleCues = []
                     assScript = nil
+                    ToastManager.shared.show(message: String(localized: "player.couldnt_load_subtitles \(track.title)"), type: .error)
                 }
             }
             return
@@ -3046,16 +3122,19 @@ struct PlayerView: View {
         }
         // No subtitle field — auto-load first allSubtitles track and remember it so saveProgress picks it up
         if let first = subtitleTracks?.first {
+            // Loads it, as any pick does.
             selectedSubtitleTrack = first
-            Task {
-                do {
-                    let loaded = try await VTTSubtitlesLoader.load(from: first.url.absoluteString, headers: subtitleHeaders(first.headers))
-                    guard selectedSubtitleTrack?.id == first.id else { return }
-                    show(loaded)
-                } catch {
-                    Logger.shared.log("[Subtitles] Failed to load first track: \(error)", type: "Error")
-                }
-            }
+        }
+    }
+
+    /// Subtitle hosts turn a request down now and then, and one refusal left the episode without.
+    private func loadTwice(_ track: SubtitleTrack) async throws -> LoadedSubtitles {
+        let headers = subtitleHeaders(track.headers)
+        do {
+            return try await VTTSubtitlesLoader.load(from: track.url.absoluteString, headers: headers)
+        } catch {
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            return try await VTTSubtitlesLoader.load(from: track.url.absoluteString, headers: headers)
         }
     }
 
@@ -3080,6 +3159,21 @@ struct PlayerView: View {
             seek: { position in seekTo(position) },
             skip: { delta in skip(by: delta) }
         )
+    }
+    #endif
+
+    #if !os(tvOS)
+    /// The season on Discord: Simkl's for its shows, TVDB's for an anime, else the one in the title.
+    private var discordSeason: Int? {
+        guard let context = currentContext else { return nil }
+        if let season = context.simklTitle?.season { return season }
+        if let id = context.aniListID, let season = TVDBMappingService.shared.knownSeason(for: id, provider: .anilist) {
+            return season
+        }
+        if let id = context.malID, let season = TVDBMappingService.shared.knownSeason(for: id, provider: .mal) {
+            return season
+        }
+        return AniListTitleMatcher.namedSeason(in: context.mediaTitle)
     }
     #endif
 
@@ -3127,7 +3221,7 @@ struct PlayerView: View {
         // The same place feeds Discord, for every player: AVPlayer, MPV and casting alike.
         // Simkl plays know their season; an AniList entry is one season, named in its title.
         DiscordPresence.shared.updateMedia(title: mediaTitle, subtitle: epTitle,
-                                           season: currentContext?.simklTitle?.season,
+                                           season: discordSeason,
                                            episode: epNumber, coverURL: currentContext?.imageUrl,
                                            isPlaying: isPlaying, elapsed: elapsed,
                                            duration: duration > 0 ? duration : nil, rate: rate)
@@ -3780,7 +3874,8 @@ struct PlayerView: View {
 
     private func swapStream(_ next: StreamResult, episodeNumber: Int, allStreams: [StreamResult] = [], episodeHref: String? = nil) {
         // A new episode gets its own re-fetch; a re-fetch of this one (same number) doesn't.
-        if episodeNumber != currentContext?.episodeNumber { refetchedAfterFailure = false }
+        let isNewEpisode = episodeNumber != currentContext?.episodeNumber
+        if isNewEpisode { refetchedAfterFailure = false }
         didTrackEpisode = false
         completionBox.context = nil
         completionBox.simklRating = nil
@@ -3836,7 +3931,9 @@ struct PlayerView: View {
         subtitlePickedByUser = false
         prefetchedResult = nil
         didSeekToResume = true
-        subtitleTracks = next.allSubtitles ?? subtitleTracks
+        // Another episode without tracks of its own has none: the last one's stayed in the menu,
+        // and the language remembered from it loaded the wrong episode's lines.
+        subtitleTracks = next.allSubtitles ?? (isNewEpisode ? nil : subtitleTracks)
         currentStream = next
         // The AVPlayer object is reused across a swap, so this carries over from the previous
         // episode unless re-derived: advancing from a stream into a downloaded episode would
@@ -3874,6 +3971,7 @@ struct PlayerView: View {
         embeddedSubtitleDefault = nil
         pickedEmbeddedSubtitle = nil
         selectedSubtitleTrack = nil
+        if drawsCuesInVideo { applySubtitlesToMPV() }
         loadSubtitles()
         tvdbEpisodeTitle = nil
         loadTVDBTitle()
@@ -3978,10 +4076,13 @@ struct PlayerView: View {
     private func pickSubtitleTrack(_ track: SubtitleTrack?, remembering: Bool = true) {
         pickedEmbeddedSubtitle = nil
         subtitlePickedByUser = track != nil
+        let isSame = selectedSubtitleTrack == track
         selectedSubtitleTrack = track
         if remembering {
             TrackPreferences.rememberSubtitle(track.map { .external($0.title) }, for: trackPreferenceKeys)
         }
+        // One that failed to load is selected already, and picking it again did nothing.
+        if isSame { loadSubtitles() }
     }
 
     private func pickEmbeddedSubtitle(_ id: Int) {
@@ -4026,6 +4127,7 @@ struct PlayerView: View {
         switch subtitleRoute {
         case .mpvEmbedded(let id): mpv.showSubtitles(.embedded(id))
         case .mpvScript: mpv.showSubtitles(assScript.map { .script($0) } ?? .none)
+        case .cues where drawsCuesInVideo: mpv.showSubtitles(.script(AirPlaySubtitles.srt(cues: subtitleCues)))
         case .none, .cues, .assOverlay: mpv.showSubtitles(.none)
         }
         mpv.applySubtitleSettings(visible: subtitleSettings.enabled, delay: subtitleSettings.delaySeconds,
@@ -5220,10 +5322,7 @@ class PlayerHostingController<Content: View>: UIHostingController<Content> {
             let current = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.interfaceOrientation
             return (current ?? .portrait) == .portraitUpsideDown ? .portrait : (current ?? .portrait)
         }
-        let lastRaw = UserDefaults.standard.integer(forKey: "lastLandscapeOrientation")
-        let last = UIInterfaceOrientation(rawValue: lastRaw)
-        if let last = last, last.isLandscape { return last }
-        return .landscapeRight
+        return PlayerPresenter.shared.preferredLandscape()
     }
 
     override var shouldAutorotate: Bool { true }
@@ -5304,6 +5403,7 @@ private final class DragToDismissCoordinator: NSObject, UIGestureRecognizerDeleg
     }
     func gestureRecognizerShouldBegin(_ gr: UIGestureRecognizer) -> Bool {
         guard let pan = gr as? UIPanGestureRecognizer, let vc = viewController else { return true }
+        if PlayerPresenter.shared.blocksDragToDismiss { return false }
         let v = pan.velocity(in: vc.view)
         return v.y > 0 && v.y > abs(v.x)
     }

@@ -406,8 +406,7 @@ import Foundation
     /// Replaces the local library from a backup — writes the JSON file *and* refreshes the
     /// published arrays, since this singleton reads the file only once, from `init`.
     func restore(entries newEntries: [LibraryEntry], collections newCollections: [LocalCollection]) {
-        entries = newEntries
-        collections = newCollections
+        (entries, collections) = Self.repaired(newEntries, newCollections)
         persist()
     }
 
@@ -418,6 +417,55 @@ import Foundation
         load()
     }
 
+    /// Backups used to round the long ids of module titles and imported files. The title then no
+    /// longer matched itself, and tracking added it again after every restore. The id is worked
+    /// out again from the source, and the copies become one.
+    nonisolated static func repaired(_ entries: [LibraryEntry], _ collections: [LocalCollection])
+        -> ([LibraryEntry], [LocalCollection]) {
+        var result: [LibraryEntry] = []
+        var position: [String: Int] = [:]
+        var renamed: [String: String] = [:]
+        for var entry in entries {
+            guard entry.media.provider == .local else {
+                result.append(entry)
+                continue
+            }
+            let old = entry.media.uniqueId
+            if let source = entry.localSource {
+                let id = Media.localId(for: source, title: entry.media.title.english ?? "")
+                // The same number once rounded, so it is this title's own id and not another one.
+                if id != entry.media.id, Double(id) == Double(entry.media.id) {
+                    entry.media.id = id
+                    entry.id = id
+                    renamed[old] = entry.media.uniqueId
+                }
+            }
+            guard let index = position[entry.media.uniqueId] else {
+                position[entry.media.uniqueId] = result.count
+                result.append(entry)
+                continue
+            }
+            // The copies tracking added know less: the furthest one is kept, or else the oldest.
+            let kept = result[index]
+            let isBetter = entry.progress == kept.progress
+                ? (entry.updatedAt ?? 0) < (kept.updatedAt ?? 0) : entry.progress > kept.progress
+            var best = isBetter ? entry : kept
+            let other = isBetter ? kept : entry
+            if best.score == 0, other.score > 0 {
+                best.score = other.score
+                best.scoreCanonical = other.scoreCanonical
+            }
+            result[index] = best
+        }
+        guard !renamed.isEmpty else { return (result, collections) }
+        return (result, collections.map { collection in
+            var collection = collection
+            var seen = Set<String>()
+            collection.mediaUniqueIds = collection.mediaUniqueIds.map { renamed[$0] ?? $0 }.filter { seen.insert($0).inserted }
+            return collection
+        })
+    }
+
     private func load() {
         fileHoldsUnread = false
         guard FileManager.default.fileExists(atPath: Self.fileURL.path) else { return }
@@ -426,9 +474,9 @@ import Foundation
             return
         }
         let store = Self.read(data)
-        entries = store.entries
-        collections = store.collections
+        (entries, collections) = Self.repaired(store.entries, store.collections)
         fileHoldsUnread = !store.isWhole
+        if entries.count != store.entries.count { persist() }
         migrateScoreCanonicalIfNeeded()
         stripImportPrefixesIfNeeded()
     }

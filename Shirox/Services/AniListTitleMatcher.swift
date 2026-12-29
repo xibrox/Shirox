@@ -46,6 +46,15 @@ enum AniListTitleMatcher {
         return !pageSequel.isDisjoint(with: entrySequel)
     }
 
+    /// The season a title names outright: "Season 2", "2nd Season", "S2".
+    static func namedSeason(in title: String) -> Int? {
+        for pattern in [#"\bseason\s*(\d{1,2})\b"#, #"\b(\d{1,2})(?:st|nd|rd|th)\s+season\b"#, #"\bs(\d{1,2})\b"#] {
+            guard let match = title.range(of: pattern, options: [.regularExpression, .caseInsensitive]) else { continue }
+            return Int(title[match].filter(\.isNumber))
+        }
+        return nil
+    }
+
     /// The numbers a title gives its season by: "Season 2", "2nd Season", "Part 3", "Cour 2",
     /// a trailing "II", or a trailing small number ("Title 2"). Years and episode counts aren't.
     static func sequelNumbers(in title: String) -> Set<Int> {

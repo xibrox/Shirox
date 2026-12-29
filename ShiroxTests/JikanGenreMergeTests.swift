@@ -60,11 +60,10 @@ final class JikanGenreMergeTests: XCTestCase {
         XCTAssertNil(MALDiscoveryService.combinedGenres(a))
     }
 
-    /// Every host must keep Jikan's `/v4` prefix — the mirror 404s without it.
+    /// Every host must keep its version prefix — unprefixed paths 404.
     func testEveryHostKeepsVersionPrefix() {
         for host in JikanAPI.allHosts {
-            XCTAssertTrue(host.absoluteString.hasSuffix("/v4"),
-                          "\(host) must keep the /v4 prefix — unprefixed paths 404")
+            XCTAssertTrue(["/v4", "/v1"].contains(where: host.absoluteString.hasSuffix), "\(host) needs its version")
         }
     }
 
@@ -84,6 +83,24 @@ final class JikanGenreMergeTests: XCTestCase {
 
         JikanAPI.remember(JikanAPI.allHosts[0])
         XCTAssertEqual(JikanAPI.hosts.first, JikanAPI.allHosts[0])
+    }
+
+    /// jikan-edge names its fields its own way; what the app reads must come out the same.
+    func testJikanEdgeAnswersReadLikeJikans() throws {
+        struct Single: Decodable { let data: MALDiscoveryService.JikanAnime }
+        struct Episodes: Decodable { let data: [MALDiscoveryService.JikanEpisode] }
+        let json = #"{"data":{"malId":52991,"title":"Sousou no Frieren","titleEnglish":"Frieren","imageUrl":"https://x/1.jpg","genres":[{"malId":2,"name":"Adventure"}],"relations":[{"relation":"Sequel","malId":59978,"type":"anime","title":"2nd Season"}]}}"#
+        let anime = try JSONDecoder().decode(Single.self, from: JikanAPI.jikanShape(Data(json.utf8))).data
+        XCTAssertEqual(anime.mal_id, 52_991)
+        XCTAssertEqual(anime.title_english, "Frieren")
+        XCTAssertEqual(anime.images?.jpg?.image_url, "https://x/1.jpg")
+        XCTAssertEqual(anime.images?.jpg?.large_image_url, "https://x/1l.jpg")
+        XCTAssertEqual(MALDiscoveryService.combinedGenres(anime), ["Adventure"])
+        XCTAssertEqual(anime.relations?.first?.entry.first?.mal_id, 59_978)
+        let episodes = #"{"data":[{"number":1,"title":"The Journey's End"}]}"#
+        XCTAssertEqual(try JSONDecoder().decode(Episodes.self, from: JikanAPI.jikanShape(Data(episodes.utf8))).data.first?.mal_id, 1)
+        XCTAssertEqual(JikanAPI.edgeQuery("top/anime", [URLQueryItem(name: "sfw", value: "true"),
+                                                        URLQueryItem(name: "limit", value: "5")]).map(\.name), ["limit"])
     }
 
     /// `base` follows the preference rather than pinning one host.

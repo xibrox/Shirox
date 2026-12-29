@@ -31,8 +31,50 @@ final class LibraryViewModel: ObservableObject {
     /// Sorted unique custom list names from the full library
     @Published var customListNames: [String] = []
 
-    /// Every list's entries; My Library's search looks through them.
+    /// The service's entries in every list, or My Library's.
     private(set) var allEntries: [LibraryEntry] = []
+
+    /// Beside a service's list, the My Library titles it doesn't have, so nobody has to switch
+    /// between the two to find something (requested).
+    nonisolated static let includesMyLibraryKey = "libraryIncludesMyLibrary"
+    private var onDevice: [LibraryEntry] = []
+    private var onDeviceIDs: Set<String> = []
+
+    /// Known to AniList or MyAnimeList. A module's title that was never matched to either, and a
+    /// show or movie from Simkl, don't belong in their lists; a search still finds them.
+    nonisolated static func isTracked(_ media: Media) -> Bool {
+        media.provider == .anilist || media.provider == .mal
+    }
+
+    /// What a search looks through: every list, whichever is on screen.
+    var searchable: [LibraryEntry] { allEntries + onDevice }
+
+    /// Saved in My Library rather than on the service whose list this is.
+    func isOnDevice(_ entry: LibraryEntry) -> Bool {
+        isLocal || onDeviceIDs.contains(entry.media.uniqueId)
+    }
+
+    /// The My Library entries of a kind that a service's list lacks: neither the same title by
+    /// number, nor one of the same name (a module's titles have no number).
+    nonisolated static func missing(from remote: [LibraryEntry], in local: [LibraryEntry], kind: MediaKind) -> [LibraryEntry] {
+        guard kind == .anime || kind == .manga else { return [] }
+        func malID(_ media: Media) -> Int? { media.provider == .mal ? media.id : media.idMal }
+        func names(_ media: Media) -> [String] {
+            [media.title.english, media.title.romaji].compactMap { $0?.lowercased() }.filter { !$0.isEmpty }
+        }
+        let ids = Set(remote.map(\.media.uniqueId))
+        let malIDs = Set(remote.compactMap { malID($0.media) })
+        let titles = Set(remote.flatMap { names($0.media) })
+        return local.filter { entry in
+            entry.media.isManga == (kind == .manga)
+                && !ids.contains(entry.media.uniqueId)
+                && !(malID(entry.media).map(malIDs.contains) ?? false)
+                && titles.isDisjoint(with: names(entry.media))
+        }
+    }
+
+    /// Shown again after "Include My Library" is switched.
+    func includeMyLibraryChanged() { applyFilter() }
 
     /// One cached snapshot per (source, media-type) so switching back is instant instead of
     /// re-hitting the network every toggle. A background silent refresh keeps hits fresh.
@@ -121,8 +163,11 @@ final class LibraryViewModel: ObservableObject {
         LocalLibraryManager.shared.$entries
             .dropFirst()
             .sink { [weak self] _ in
-                guard let self, self.isLocal else { return }
-                Task { await self.load() }
+                guard let self else { return }
+                // It publishes before the property changes, and both read the property.
+                Task {
+                    if self.isLocal { await self.load() } else if !self.isLoading { self.applyFilter() }
+                }
             }
             .store(in: &cancellables)
 
@@ -322,6 +367,10 @@ final class LibraryViewModel: ObservableObject {
     }
 
     func update(entry: LibraryEntry, status: MediaListStatus, progress: Int, score: Double) async {
+        if !isLocal, isOnDevice(entry) {
+            LocalLibraryManager.shared.upsert(media: entry.media, status: status, progress: progress, score: score)
+            return
+        }
         if let index = allEntries.firstIndex(where: { $0.media.uniqueId == entry.media.uniqueId }) {
             allEntries[index].status = status
             allEntries[index].progress = progress
@@ -352,6 +401,10 @@ final class LibraryViewModel: ObservableObject {
     }
 
     func delete(entry: LibraryEntry) async {
+        if !isLocal, isOnDevice(entry) {
+            LocalLibraryManager.shared.remove(uniqueId: entry.media.uniqueId)
+            return
+        }
         allEntries.removeAll { $0.media.uniqueId == entry.media.uniqueId }
         cache[currentKey] = allEntries   // keep the optimistic removal across key switches
         applyFilter()
@@ -513,6 +566,10 @@ final class LibraryViewModel: ObservableObject {
     }
 
     private func applyFilter() {
+        let includes = UserDefaults.standard.object(forKey: Self.includesMyLibraryKey) as? Bool ?? true
+        onDevice = isLocal || !includes ? []
+            : Self.missing(from: allEntries, in: LocalLibraryManager.shared.entries, kind: mediaType)
+        onDeviceIDs = Set(onDevice.map(\.media.uniqueId))
         if let listName = selectedCustomList {
             if isLocal {
                 let uids = Set(LocalLibraryManager.shared.collections.first { $0.name == listName }?.mediaUniqueIds ?? [])
@@ -523,7 +580,8 @@ final class LibraryViewModel: ObservableObject {
         } else if showsAll {
             entries = allEntries
         } else {
-            entries = allEntries.filter { $0.status == selectedStatus && $0.customListName == nil }
+            entries = (allEntries + onDevice.filter { Self.isTracked($0.media) })
+                .filter { $0.status == selectedStatus && $0.customListName == nil }
         }
     }
 }

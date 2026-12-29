@@ -11,7 +11,8 @@ import Foundation
 enum JSONValue: Codable, Equatable {
     case null
     case bool(Bool)
-    case number(Double)
+    /// Decimal, because a Double rounds whole numbers past 2^53, and a module title's id is one.
+    case number(Decimal)
     case string(String)
     case array([JSONValue])
     case object([String: JSONValue])
@@ -22,7 +23,8 @@ enum JSONValue: Codable, Equatable {
         // Bool before Double: JSONDecoder keeps the two distinct, and checking Bool first
         // stops `true` from arriving as 1.
         if let v = try? c.decode(Bool.self) { self = .bool(v); return }
-        if let v = try? c.decode(Double.self) { self = .number(v); return }
+        if let v = try? c.decode(Int.self) { self = .number(Decimal(v)); return }
+        if let v = try? c.decode(Double.self) { self = .number(Decimal(string: "\(v)") ?? Decimal(v)); return }
         if let v = try? c.decode(String.self) { self = .string(v); return }
         if let v = try? c.decode([JSONValue].self) { self = .array(v); return }
         if let v = try? c.decode([String: JSONValue].self) { self = .object(v); return }
@@ -34,7 +36,9 @@ enum JSONValue: Codable, Equatable {
         switch self {
         case .null:          try c.encodeNil()
         case .bool(let v):   try c.encode(v)
-        case .number(let v): try c.encode(v)
+        case .number(let v):
+            let text = "\(v)"
+            if let whole = Int(text) { try c.encode(whole) } else { try c.encode(Double(text) ?? 0) }
         case .string(let v): try c.encode(v)
         case .array(let v):  try c.encode(v)
         case .object(let v): try c.encode(v)

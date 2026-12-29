@@ -172,7 +172,7 @@ struct SimklBrowseView: View {
             // The heading is the menu: every list Home has for the kind, and the three trending periods.
             Menu {
                 Picker("library.list", selection: Binding(get: { vm.list(for: kind) }, set: { vm.choose($0) })) {
-                    ForEach(SimklBrowse.lists(for: kind), id: \.self) { list in
+                    ForEach(SimklBrowse.lists(for: kind).filter { SimklAuthManager.shared.isLoggedIn || !$0.needsToken }, id: \.self) { list in
                         Text(list.title).tag(list)
                     }
                 }

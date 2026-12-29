@@ -41,6 +41,9 @@ enum AppTint: String, CaseIterable, Identifiable {
         }
     }
 
+    /// For small marks that are blue on their own: blue until a colour is picked.
+    static var mark: Color { current.color ?? .blue }
+
     static var current: AppTint {
         AppTint(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .monochrome
     }

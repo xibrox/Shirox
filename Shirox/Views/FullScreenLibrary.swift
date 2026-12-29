@@ -139,7 +139,7 @@ struct PosterWallTile: View {
                     Button(action: onPlay) {
                         IconView("play.fill")
                             .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(tint.shade)
+                            .foregroundStyle(tint.onAccent)
                             .frame(width: 60, height: 60)
                             .background(tint.accent, in: Circle())
                     }

@@ -97,6 +97,8 @@ struct LibraryView: View {
     @State private var presentationWindow: UIWindow?
     #endif
 
+    @AppStorage(LibraryViewModel.includesMyLibraryKey) private var includesMyLibrary = true
+
     @AppStorage("libraryStatusOrder") private var statusOrderRaw: String = MediaListStatus.allCases.map(\.rawValue).joined(separator: ",")
 
     /// The account the library UI should present right now: the provider whose list is on
@@ -134,8 +136,15 @@ struct LibraryView: View {
         isSignedIn(activeProviderType)
     }
 
+    private var localScoreFormat: ScoreFormat { ScoreFormat(rawValue: localScoreFormatRaw) ?? .point10Decimal }
+
+    /// The format a title's score is in: a service's list can hold My Library's titles too.
+    private func scoreFormat(for entry: LibraryEntry) -> ScoreFormat {
+        vm.isOnDevice(entry) ? localScoreFormat : scoreFormat
+    }
+
     private var scoreFormat: ScoreFormat {
-        if vm.isLocal { return ScoreFormat(rawValue: localScoreFormatRaw) ?? .point10Decimal }
+        if vm.isLocal { return localScoreFormat }
         return activeProviderType == .anilist ? anilistAuth.scoreFormat : .point10
     }
 
@@ -176,7 +185,7 @@ struct LibraryView: View {
     private var displayedEntries: [LibraryEntry] {
         var seen = Set<String>()
         // My Library mixes AniList's and MyAnimeList's numbers, so the number alone isn't enough.
-        let searched = vm.isLocal && !searchText.isEmpty ? vm.allEntries : vm.entries
+        let searched = searchText.isEmpty ? vm.entries : vm.searchable
         var entries = searched.filter { seen.insert($0.media.uniqueId).inserted }
         if !searchText.isEmpty {
             let q = searchText.lowercased()
@@ -200,8 +209,8 @@ struct LibraryView: View {
             case .progress:
                 return sortAscending ? $0.progress < $1.progress : $0.progress > $1.progress
             case .score:
-                let a = $0.displayScore(in: scoreFormat)
-                let b = $1.displayScore(in: scoreFormat)
+                let a = $0.displayScore(in: scoreFormat(for: $0))
+                let b = $1.displayScore(in: scoreFormat(for: $1))
                 return sortAscending ? a < b : a > b
             case .updated:
                 let a = $0.updatedAt ?? 0
@@ -283,6 +292,11 @@ struct LibraryView: View {
         Section {
             Toggle(isOn: $newEpisodesFirst) {
                 Label("library.new_episodes_first", icon: "sparkles.tv")
+            }
+            if !vm.isLocal {
+                Toggle(isOn: $includesMyLibrary) {
+                    Label("library.include_my_library", icon: "bookmark")
+                }
             }
         }
         Section("settings.layout") {
@@ -705,7 +719,7 @@ struct LibraryView: View {
     /// provider-synced rows); the pencil opens the edit sheet.
     @ViewBuilder
     private func mangaRow(_ entry: LibraryEntry) -> some View {
-        LibraryRowView(entry: entry, scoreFormat: scoreFormat) {
+        LibraryRowView(entry: entry, scoreFormat: scoreFormat(for: entry)) {
             selectedEntry = entry
         }
         .zoomSource(entry.id, in: sheetZoom)
@@ -815,7 +829,7 @@ struct LibraryView: View {
             }
         }
         .contextMenu {
-            if vm.isLocal { entryMenu(entry) } else { FullTitleMenuItems(entry.media.title.displayTitle) }
+            if vm.isOnDevice(entry) { entryMenu(entry) } else { FullTitleMenuItems(entry.media.title.displayTitle) }
         }
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
         .listRowBackground(Color.clear)
@@ -840,7 +854,7 @@ struct LibraryView: View {
                 await vm.update(entry: entry, status: .completed, progress: entry.progress, score: entry.score)
             })
         }
-        if vm.isLocal {
+        if vm.isOnDevice(entry) {
             guard entry.status != .completed else { return nil }
             return (entry.media.isManga ? "+1 CH" : "+1 EP", "plus.circle.fill", {
                 // Starts a planned title and finishes one at its last episode, as watching it does.
@@ -849,7 +863,7 @@ struct LibraryView: View {
                     watchedEpisode: entry.progress + 1, totalEpisodes: entry.media.episodes,
                     isAiring: entry.media.status == "RELEASING")
                 await vm.update(entry: entry, status: next.status, progress: next.progress,
-                                score: entry.displayScore(in: scoreFormat))
+                                score: entry.displayScore(in: scoreFormat(for: entry)))
             })
         }
         if entry.media.simklTitleKind == .tv {
@@ -859,7 +873,7 @@ struct LibraryView: View {
             // Pass the score in the active format so the canonical value is preserved (not
             // reinterpreted in a new scale).
             await vm.update(entry: entry, status: entry.status, progress: entry.progress + 1,
-                            score: entry.displayScore(in: scoreFormat))
+                            score: entry.displayScore(in: scoreFormat(for: entry)))
         })
     }
 
@@ -872,9 +886,9 @@ struct LibraryView: View {
             }
             .opacity(0)
 
-            LibraryRowView(entry: entry, scoreFormat: scoreFormat) {
+            LibraryRowView(entry: entry, scoreFormat: scoreFormat(for: entry)) {
                 // "Edit on which service?" is about the AniList and MyAnimeList lists; a Simkl row edits Simkl.
-                if case .provider = vm.source, anilistAuth.isLoggedIn, malAuth.isLoggedIn, !dualSync {
+                if case .provider = vm.source, !vm.isOnDevice(entry), anilistAuth.isLoggedIn, malAuth.isLoggedIn, !dualSync {
                     pendingEntry = entry
                     showProviderPicker = true
                 } else {
@@ -914,7 +928,7 @@ struct LibraryView: View {
     /// Local imported files have no detail screen — tapping the row resumes playback.
     @ViewBuilder
     private func localFileRow(_ entry: LibraryEntry, source: LocalSource) -> some View {
-        LibraryRowView(entry: entry, scoreFormat: scoreFormat) {
+        LibraryRowView(entry: entry, scoreFormat: scoreFormat(for: entry)) {
             selectedEntry = entry   // tap the row content → edit sheet
         }
         .zoomSource(entry.id, in: sheetZoom)
@@ -1101,7 +1115,7 @@ struct LibraryView: View {
     /// A card: tap opens it, the pencil edits it, holding it offers both and a quick +1.
     private func gridCard(_ entry: LibraryEntry) -> some View {
         Button { openFromGrid(entry) } label: {
-            LibraryGridCard(entry: entry, scoreFormat: scoreFormat)
+            LibraryGridCard(entry: entry, scoreFormat: scoreFormat(for: entry))
         }
         .buttonStyle(PressStyle())
         .overlay(alignment: .topLeading) {
@@ -1138,7 +1152,7 @@ struct LibraryView: View {
         return ForEach(lines, id: \.first?.media.uniqueId) { line in
             HStack(alignment: .top, spacing: 12) {
                 ForEach(line, id: \.media.uniqueId) { entry in
-                    LibraryGridCard(entry: entry, scoreFormat: scoreFormat)
+                    LibraryGridCard(entry: entry, scoreFormat: scoreFormat(for: entry))
                         .zoomSource(entry.id, in: sheetZoom)
                         .contentShape(Rectangle())
                         .onTapGesture { openFromGrid(entry) }
@@ -1236,7 +1250,7 @@ struct LibraryView: View {
     }
 
     private func wallTile(_ entry: LibraryEntry, size: CGSize, isLead: Bool, coveredHeight: CGFloat) -> some View {
-        let card = LibraryGridCard(entry: entry, scoreFormat: scoreFormat)
+        let card = LibraryGridCard(entry: entry, scoreFormat: scoreFormat(for: entry))
         let resumable = isLead && !entry.media.isManga ? resumeItem(for: entry) : nil
         return Button { openFromGrid(entry) } label: {
             PosterWallTile(title: entry.media.title.displayTitle,
@@ -1337,7 +1351,7 @@ struct LibraryView: View {
         if let quick = quickProgress(entry) {
             Button { Task { await quick.run() } } label: { Label(quick.title, icon: quick.icon) }
         }
-        if vm.isLocal { localEntryMenu(entry) }
+        if vm.isOnDevice(entry) { localEntryMenu(entry) }
     }
 
     @ViewBuilder
@@ -1349,7 +1363,7 @@ struct LibraryView: View {
                         // Completed fills in the episodes, as it does on the edit page.
                         let progress = status == .completed ? entry.media.episodes ?? entry.progress : entry.progress
                         await vm.update(entry: entry, status: status, progress: progress,
-                                        score: entry.displayScore(in: scoreFormat))
+                                        score: entry.displayScore(in: scoreFormat(for: entry)))
                     }
                 }
             }
@@ -1387,7 +1401,7 @@ struct LibraryView: View {
     }
 
     private func editEntry(_ entry: LibraryEntry) {
-        if case .provider = vm.source, anilistAuth.isLoggedIn, malAuth.isLoggedIn, !dualSync {
+        if case .provider = vm.source, !vm.isOnDevice(entry), anilistAuth.isLoggedIn, malAuth.isLoggedIn, !dualSync {
             pendingEntry = entry
             showProviderPicker = true
         } else {
@@ -1498,6 +1512,7 @@ struct LibraryView: View {
         .toolbarZoomSource("account", in: sheetZoom, placement: .automatic) { accountToolbarItem }
         #endif
         .task { await vm.autoRefreshIfNeeded() }
+        .onChangeOf(includesMyLibrary) { _ in vm.includeMyLibraryChanged() }
         .task(id: vm.entries.map(\.media.uniqueId)) { await newEpisodes.observe(vm.entries) }
         #if os(iOS)
         .onAppear {
@@ -1546,9 +1561,10 @@ struct LibraryView: View {
                     LibraryEntryEditSheet(
                         entry: entry,
                         media: entry.media,
-                        scoreFormatOverride: vm.isLocal ? scoreFormat : nil,
+                        scoreFormatOverride: vm.isOnDevice(entry) ? localScoreFormat : nil,
                         onSave: { status, progress, score in
-                            let onSimkl = vm.source == .simkl
+                            let onDevice = vm.isOnDevice(entry)
+                            let onSimkl = vm.source == .simkl && !onDevice
                             if status == .completed {
                                 ContinueWatchingManager.shared.resetProgress(
                                     aniListID: entry.media.id, moduleId: nil, mediaTitle: entry.media.title.searchTitle
@@ -1558,7 +1574,7 @@ struct LibraryView: View {
                                 await vm.update(entry: entry, status: status, progress: progress, score: score)
                                 if onSimkl {
                                     await SimklLibraryMirror.edit(entry, status: status, progress: progress, score: score)
-                                } else if !vm.isLocal && vm.mediaType != .manga {
+                                } else if !onDevice && vm.mediaType != .manga {
                                     // The other services' ids for this title, with the user's tracking links applied.
                                     let linked = await TrackingLinkResolver.resolve(
                                         aniListID: activeProviderType == .anilist ? entry.media.id : nil,
@@ -1580,12 +1596,13 @@ struct LibraryView: View {
                             }
                         },
                         onDelete: {
-                            let onSimkl = vm.source == .simkl
+                            let onDevice = vm.isOnDevice(entry)
+                            let onSimkl = vm.source == .simkl && !onDevice
                             Task {
                                 await vm.delete(entry: entry)
                                 if onSimkl {
                                     await SimklLibraryMirror.delete(entry)
-                                } else if !vm.isLocal && vm.mediaType != .manga {
+                                } else if !onDevice && vm.mediaType != .manga {
                                     let linked = await TrackingLinkResolver.resolve(
                                         aniListID: activeProviderType == .anilist ? entry.media.id : nil,
                                         malID: activeProviderType == .mal ? entry.media.id : entry.media.idMal,
@@ -1916,7 +1933,7 @@ private struct NewEpisodesBadge: View {
                 .monospacedDigit()
                 .foregroundStyle(.white)
                 .padding(.horizontal, 6).padding(.vertical, 3)
-                .background(Color.blue, in: Capsule())
+                .background(AppTint.mark, in: Capsule())
                 .overlay(alignment: .topTrailing) {
                     if isNew {
                         Circle()
@@ -2005,7 +2022,7 @@ private struct LibraryRowView: View {
                             Text("\(avg)%")
                                 .font(.caption2.weight(.semibold))
                         }
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(AppTint.mark)
                     }
                     if entry.score > 0 {
                         HStack(spacing: 3) {

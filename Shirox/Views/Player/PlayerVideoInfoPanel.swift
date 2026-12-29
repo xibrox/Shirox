@@ -5,6 +5,8 @@ import SwiftUI
 /// while it's open.
 struct PlayerVideoInfoPanel: View {
     let engine: any PlaybackEngine
+    /// The stream's whole name, which the top bar cuts short.
+    let title: String
     /// The audio track's name, when the source has a choice of them.
     var audioTrack: String?
     /// The subtitle track on screen and where it comes from; nil when none is.
@@ -83,6 +85,9 @@ struct PlayerVideoInfoPanel: View {
 
     private var fields: some View {
         VStack(alignment: .leading, spacing: isPad ? 16 : 12) {
+            Text(title)
+                .font(.system(size: isPad ? 15 : 13, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
             section(String(localized: "player.video"), [
                 field(String(localized: "player.codec"), stats.videoCodec),
                 field(String(localized: "player.resolution"), stats.resolutionText),

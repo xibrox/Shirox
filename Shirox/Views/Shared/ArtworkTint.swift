@@ -8,7 +8,18 @@ struct ArtworkTint: Equatable {
     static let neutral = ArtworkTint(shadeHSB: [0, 0, 0.08], accentHSB: [0, 0, 1])
 
     var shade: Color { Color(hue: shadeHSB.x, saturation: shadeHSB.y, brightness: shadeHSB.z) }
-    var accent: Color { Color(hue: accentHSB.x, saturation: accentHSB.y, brightness: accentHSB.z) }
+    /// The colour picked in Settings; without one, the artwork's.
+    var accent: Color {
+        AppTint.current.color ?? Color(hue: accentHSB.x, saturation: accentHSB.y, brightness: accentHSB.z)
+    }
+    /// What's written on `accent`.
+    var onAccent: Color {
+        switch AppTint.current {
+        case .monochrome: return shade
+        case .orange, .green: return .black
+        case .blue, .purple, .pink, .brown: return .white
+        }
+    }
 
     init(shadeHSB: SIMD3<Double>, accentHSB: SIMD3<Double>) {
         self.shadeHSB = shadeHSB
@@ -93,7 +104,7 @@ private struct WatchCapsule: ViewModifier {
             .frame(height: tint == nil ? 46 : 50)
             .background(fill, in: Capsule())
             .overlay(Capsule().strokeBorder(Color.primary.opacity(cinematic || tint != nil ? 0 : 0.15), lineWidth: 1))
-            .foregroundStyle(tint?.shade ?? (cinematic ? Color.black : Color.primary))
+            .foregroundStyle(tint?.onAccent ?? (cinematic ? Color.black : Color.primary))
             .contentShape(Capsule())
     }
 }

@@ -17,4 +17,12 @@ final class OrientationLockTests: XCTestCase {
         token.cancel()
         XCTAssertEqual(notified, 0)
     }
+
+    /// The device names a side by its top edge and the interface by its home button.
+    func testForcedLandscapeFollowsTheWayThePhoneIsHeld() {
+        XCTAssertEqual(PlayerPresenter.preferredLandscape(device: .landscapeLeft, last: .landscapeLeft), .landscapeRight)
+        XCTAssertEqual(PlayerPresenter.preferredLandscape(device: .landscapeRight, last: nil), .landscapeLeft)
+        XCTAssertEqual(PlayerPresenter.preferredLandscape(device: .portrait, last: .landscapeLeft), .landscapeLeft)
+        XCTAssertEqual(PlayerPresenter.preferredLandscape(device: .faceUp, last: .portrait), .landscapeRight)
+    }
 }

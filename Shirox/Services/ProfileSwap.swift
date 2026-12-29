@@ -71,7 +71,8 @@ struct ProfileSwap {
         "com.shirox.hasLaunchedSinceInstall", "hasCompletedOnboarding",
         "movedFilesIntoSupportFolder", "movedFilesOutOfDocuments",
         "downloadsNotRemuxed", "downloadsAudioConfigChecked", "jellyfin_device_id",
-        "downloadsAudioRestoreChecked", "downloadsAudioRestoreTries", "profilesAskAtLaunch", "profilesPickerColor"
+        "downloadsAudioRestoreChecked", "downloadsAudioRestoreTries", "profilesAskAtLaunch", "profilesPickerColor",
+        ICloudSync.profileKey
     ]
 
     static func isDeviceKey(_ key: String) -> Bool {
