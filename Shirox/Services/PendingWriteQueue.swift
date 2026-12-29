@@ -68,6 +68,9 @@ final class PendingWriteQueue {
 
         var sawTransient = false
         for write in queue {   // snapshot; mutations below touch `queue`, not this loop
+            // While an earlier write was being sent, this one may have been replaced by a newer
+            // edit, discarded at sign-out, or left behind by a profile switch.
+            guard queue.contains(where: { $0.id == write.id }) else { continue }
             do {
                 try await sink.perform(write)
                 queue.removeAll { $0.id == write.id }
