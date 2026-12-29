@@ -40,6 +40,22 @@ final class DownloadFileNamingTests: XCTestCase {
         XCTAssertEqual(DownloadManager.folderName(mediaTitle: "Snapshots", sourceName: nil), "Snapshots (Show)")
     }
 
+    /// A file name holds 255 bytes, not 255 characters. A long title in Japanese made a name the
+    /// file system refused, so the download stayed a `<uuid>` file.
+    func testLongNonLatinTitlesStillMakeNamesTheFileSystemAccepts() throws {
+        let title = String(repeating: "転生したら", count: 30)
+        let folder = DownloadManager.folderName(mediaTitle: title, sourceName: title)
+        let stem = DownloadManager.fileStem(mediaTitle: title, episodeNumber: 1100, episodeTitle: "第" + title)
+        // The longest name beside a video: a second copy's subtitle track.
+        let label = DownloadManager.sanitizedFileName(title, maxBytes: 50)
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let show = directory.appendingPathComponent(folder, isDirectory: true)
+        try FileManager.default.createDirectory(at: show, withIntermediateDirectories: true)
+        try Data().write(to: show.appendingPathComponent("\(stem) (2).\(label).webvtt"))
+    }
+
     /// A direct download kept the `.mp4` name whatever it was, so a Matroska file couldn't be
     /// told apart, or opened by its extension.
     func testADirectDownloadKeepsTheFormatItIs() {
