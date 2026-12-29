@@ -105,7 +105,7 @@ private struct UsesFullScreenStatesKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Set on the iPhone's full-screen pages: their empty and error states take the same look.
+    /// Set on the full-screen pages: their empty and error states take the same look.
     var usesFullScreenStates: Bool {
         get { self[UsesFullScreenStatesKey.self] }
         set { self[UsesFullScreenStatesKey.self] = newValue }
@@ -149,24 +149,31 @@ private struct FullScreenStateButtonStyle: ButtonStyle {
 
 extension View {
     /// A page's loading, empty or error state in place of the page: dark like the page itself where
-    /// the iPhone's full-screen design is on, unchanged everywhere else.
-    func fullScreenState() -> some View {
-        #if os(iOS)
-        modifier(FullScreenState())
+    /// the full-screen design is on, unchanged everywhere else. `onlyPhone` for Home, whose iPad and Mac
+    /// layout has a switch of its own.
+    func fullScreenState(onlyPhone: Bool = false) -> some View {
+        #if !os(tvOS)
+        modifier(FullScreenState(onlyPhone: onlyPhone))
         #else
         self
         #endif
     }
 }
 
-#if os(iOS)
+#if !os(tvOS)
 private struct FullScreenState: ViewModifier {
+    let onlyPhone: Bool
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var isEnabled = true
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
+    private var isOn: Bool {
+        onlyPhone ? DetailLayoutSetting.usesFullScreen(enabled: isEnabled, horizontalSizeClass: horizontalSizeClass)
+            : DetailLayoutSetting.usesNewPages(enabled: isEnabled, horizontalSizeClass: horizontalSizeClass)
+    }
+
     @ViewBuilder
     func body(content: Content) -> some View {
-        if DetailLayoutSetting.usesFullScreen(enabled: isEnabled, horizontalSizeClass: horizontalSizeClass) {
+        if isOn {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.black.ignoresSafeArea())

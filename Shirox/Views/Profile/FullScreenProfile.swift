@@ -1,7 +1,7 @@
 import SwiftUI
 
-#if os(iOS)
-/// A profile, the notifications or one activity on an iPhone in the full-screen design: a picture
+#if !os(tvOS)
+/// A profile, the notifications or one activity in the full-screen design: a picture
 /// over the top of the screen fading into a ground of its own colour, a heading on it, and the rest
 /// scrolling with them.
 struct FullScreenSocialPage<Heading: View, Content: View>: View {
@@ -13,15 +13,59 @@ struct FullScreenSocialPage<Heading: View, Content: View>: View {
     let isBlurred: Bool
     /// How much of the screen the picture takes.
     var share: CGFloat = 0.42
-    let onRefresh: () async -> Void
+    /// How wide what's under the heading gets on an iPad and a Mac: lines of text stay readable.
+    var maxContentWidth: CGFloat = 860
+    nonisolated let onRefresh: @Sendable () async -> Void
     @ViewBuilder let heading: () -> Heading
-    /// What's under the heading, given the page's width.
-    @ViewBuilder let content: (CGFloat) -> Content
+    /// What's under the heading, given an iPhone's width; nil on an iPad and a Mac.
+    @ViewBuilder let content: (CGFloat?) -> Content
 
+    #if os(iOS)
     @State private var tint = ArtworkTint.neutral
     @State private var isScrolled = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+    @State private var leadingInset: CGFloat = 0
 
     var body: some View {
+        #if os(iOS)
+        if horizontalSizeClass == .regular { widePage } else { phonePage }
+        #else
+        widePage
+        #endif
+    }
+
+    /// Built like Home: the picture stays put behind the page.
+    private var widePage: some View {
+        CinematicPage(leadingInset: leadingInset, heroFraction: share, minHeroHeight: 260, maxDim: 1, onRefresh: onRefresh) {
+            Color(white: 0.08).overlay {
+                if let imageURL {
+                    CachedAsyncImage(urlString: imageURL)
+                        .blur(radius: isBlurred ? 40 : 0, opaque: true)
+                }
+            }
+            .accessibilityHidden(true)
+        } hero: {
+            heading()
+                .frame(maxWidth: maxContentWidth, alignment: .leading)
+                .padding(.horizontal, FullScreenMetrics.margin)
+                .padding(.top, 100)
+        } rows: {
+            content(nil)
+                .frame(maxWidth: maxContentWidth, alignment: .leading)
+        }
+        #if !os(macOS) && !targetEnvironment(macCatalyst)
+        .observeSafeAreaLeading($leadingInset)
+        #endif
+        .modifier(DarkBars(isActive: true))
+        .scrollAwareNavTitle(title)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+
+    #if os(iOS)
+    private var phonePage: some View {
         GeometryReader { geo in
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -67,11 +111,13 @@ struct FullScreenSocialPage<Heading: View, Content: View>: View {
             .fillsOverscroll(size: size, top: true)
             .accessibilityHidden(true)
     }
+    #endif
 }
 
 /// The large name on such a page.
 struct FullScreenSocialTitle: View {
     let text: String
+    @Environment(\.cinematicRows) private var isWide
 
     var body: some View {
         Text(text)
@@ -80,7 +126,7 @@ struct FullScreenSocialTitle: View {
             .minimumScaleFactor(0.5)
             .foregroundStyle(.white)
             .accessibilityAddTraits(.isHeader)
-            .heroTitleAnchor(in: "socialScroll")
+            .heroTitleAnchor(in: isWide ? "heroScroll" : "socialScroll")
     }
 }
 

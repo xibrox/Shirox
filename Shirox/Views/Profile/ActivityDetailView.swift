@@ -44,7 +44,7 @@ struct ActivityDetailView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var usesFullScreen: Bool {
-        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+        DetailLayoutSetting.usesNewPages(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
     }
 
     // Navigation
@@ -72,7 +72,7 @@ struct ActivityDetailView: View {
     var body: some View {
         Group {
             if usesFullScreen {
-                #if os(iOS)
+                #if !os(tvOS)
                 fullScreenPage
                 #endif
             } else {
@@ -168,7 +168,7 @@ struct ActivityDetailView: View {
         #endif
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     // MARK: - Full-screen layout
 
     private var fullScreenPage: some View {

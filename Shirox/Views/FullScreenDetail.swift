@@ -1,8 +1,9 @@
 import SwiftUI
 
-#if os(iOS)
-/// A show's or manga's page on an iPhone, in the full-screen Home's look: the artwork over most of
-/// the first screen, fading into a ground of its own colour with the buttons and tabs on it.
+#if !os(tvOS)
+/// A show's or manga's page in the new design. On an iPhone the artwork covers most of the first
+/// screen, fading into a ground of its own colour with the buttons and tabs on it; on an iPad and a
+/// Mac it fills the window, as on Home.
 struct FullScreenDetail<Actions: View, Content: View>: View {
     let title: String
     /// Short facts under the title: "82%", "Finished", "2026".
@@ -11,6 +12,11 @@ struct FullScreenDetail<Actions: View, Content: View>: View {
     /// The image the title came with.
     let imageURL: String
     var tvdbID: (id: Int, provider: ProviderType)?
+    /// The title where it's known: its logo and wide artwork stand in for `title` and `imageURL` on
+    /// a wide page.
+    var media: Media?
+    /// A wide picture for a wide page.
+    var wideImageURL: String?
     /// The scroll view's name, for the navigation title that fades in past this one.
     let space: String
     /// Opens the whole synopsis.
@@ -20,8 +26,80 @@ struct FullScreenDetail<Actions: View, Content: View>: View {
 
     @State private var tint = ArtworkTint.neutral
     @State private var isScrolled = false
+    @State private var leadingInset: CGFloat = 0
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
+        #if os(iOS)
+        if DetailLayoutSetting.usesFullScreen(enabled: true, horizontalSizeClass: horizontalSizeClass) {
+            phonePage
+        } else {
+            widePage
+        }
+        #else
+        widePage
+        #endif
+    }
+
+    // MARK: - iPad and Mac
+
+    private var widePage: some View {
+        CinematicPage(leadingInset: leadingInset, heroFraction: 0.55) {
+            WideArtwork(imageURL: imageURL, wideURL: wideImageURL, media: media)
+        } hero: {
+            wideHeading
+        } rows: {
+            VStack(alignment: .leading, spacing: 18) { content() }
+        }
+        .observeSafeAreaLeading($leadingInset)
+    }
+
+    private var wideHeading: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Group {
+                if let media {
+                    TVDBTitleLogoView(media: media, maxHeight: 150, maxWidth: 460, alignment: .leading,
+                                      fallbackFont: .largeTitle.weight(.heavy))
+                } else {
+                    Text(title)
+                        .font(.largeTitle.weight(.heavy))
+                        .lineLimit(3)
+                        .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
+                }
+            }
+            .frame(maxWidth: 460, alignment: .leading)
+            // A logo takes no touches of its own; this gives the title's menu something to hold.
+            .background(Color.black.opacity(0.001))
+            .copyTitleContextMenu(title)
+            .heroTitleAnchor(in: "heroScroll")
+            if !facts.isEmpty {
+                Text(facts.joined(separator: " · "))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            actions()
+                .frame(maxWidth: 460, alignment: .leading)
+            if !synopsis.isEmpty {
+                Text(SynopsisSection.preview(of: synopsis))
+                    .font(.callout)
+                    .foregroundStyle(.white.opacity(0.75))
+                    .lineLimit(3)
+                    .lineSpacing(2)
+                    .frame(maxWidth: 560, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { onMore?() }
+                    .copyDescriptionContextMenu(synopsis)
+            }
+        }
+        .padding(.horizontal, CinematicMetrics.margin)
+        // Clear of the toolbar when the window is short.
+        .padding(.top, 100)
+    }
+
+    #if os(iOS)
+    // MARK: - iPhone
+
+    private var phonePage: some View {
         GeometryReader { geo in
             let height = (geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom) * 0.64
             ScrollView(showsIndicators: false) {
@@ -117,12 +195,15 @@ struct FullScreenDetail<Actions: View, Content: View>: View {
             }
         }
     }
+    #endif
 }
 
 enum FullScreenMetrics {
     /// The page's side margin.
     static let margin: CGFloat = 24
-    static let episodeCardWidth: CGFloat = 232
+    @MainActor static var episodeCardWidth: CGFloat {
+        DetailLayoutSetting.isPhone ? 232 : CinematicMetrics.episodeCardWidth
+    }
 }
 
 /// The page while it loads: what's known of the title, over blocks where the rest will be.

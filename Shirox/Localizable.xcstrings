@@ -104980,6 +104980,94 @@
         }
       }
     },
+    "settings.wide_design_note" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artwork füllt Bibliothek, Downloads, Suche, Kalender und Profile sowie die Seiten von Modulen, Manga, Simkl und Jellyfin. Schalte es aus, um zum alten Design zurückzukehren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artwork fills the Library, Downloads, Search, Upcoming and profiles, and the pages of modules, manga, Simkl and Jellyfin. Turn it off to go back to the old design."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las ilustraciones llenan la biblioteca, las descargas, la búsqueda, los próximos estrenos y los perfiles, y las páginas de módulos, manga, Simkl y Jellyfin. Desactívalo para volver al diseño anterior."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les illustrations remplissent la bibliothèque, les téléchargements, la recherche, les prochaines sorties et les profils, ainsi que les pages des modules, mangas, Simkl et Jellyfin. Désactivez-le pour revenir à l’ancien design."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gambar memenuhi Pustaka, Unduhan, Pencarian, jadwal tayang, dan profil, serta halaman modul, manga, Simkl, dan Jellyfin. Matikan untuk kembali ke desain lama."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le immagini riempiono la libreria, i download, la ricerca, le prossime uscite e i profili, e le pagine di moduli, manga, Simkl e Jellyfin. Disattivalo per tornare al vecchio design."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブラリ、ダウンロード、検索、放送予定、プロフィール、そしてモジュール、漫画、Simkl、Jellyfinのページにアートワークを大きく表示します。オフにすると以前のデザインに戻ります。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grafika wypełnia bibliotekę, pobrane, wyszukiwanie, nadchodzące premiery i profile oraz strony modułów, mangi, Simkl i Jellyfin. Wyłącz, aby wrócić do starego wyglądu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As artes preenchem a biblioteca, os downloads, a busca, os próximos lançamentos e os perfis, além das páginas de módulos, mangás, Simkl e Jellyfin. Desative para voltar ao design antigo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обложки заполняют библиотеку, загрузки, поиск, календарь выхода и профили, а также страницы модулей, манги, Simkl и Jellyfin. Выключите, чтобы вернуть старый дизайн."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ภาพประกอบจะเต็มหน้าคลัง ดาวน์โหลด ค้นหา กำหนดฉาย และโปรไฟล์ รวมถึงหน้าของโมดูล มังงะ Simkl และ Jellyfin ปิดเพื่อกลับไปใช้ดีไซน์เดิม"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Görseller kitaplığı, indirilenleri, aramayı, yayın takvimini ve profilleri, ayrıca modül, manga, Simkl ve Jellyfin sayfalarını kaplar. Eski tasarıma dönmek için kapat."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hình ảnh phủ kín thư viện, nội dung tải về, tìm kiếm, lịch phát sóng và hồ sơ, cùng các trang của mô-đun, manga, Simkl và Jellyfin. Tắt để trở lại thiết kế cũ."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "图片将铺满资料库、下载、搜索、放送日程和个人资料，以及模块、漫画、Simkl 和 Jellyfin 的页面。关闭即可恢复旧版设计。"
+          }
+        }
+      }
+    },
     "settings.will_be_deleted" : {
       "comment" : "SettingsView",
       "localizations" : {

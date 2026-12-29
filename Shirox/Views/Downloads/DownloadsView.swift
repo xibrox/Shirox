@@ -43,12 +43,10 @@ struct DownloadsView: View {
     @AppStorage("downloadsSortOrder") private var sortOrder: SortOrder = .title
     @State private var searchText = ""
     @State private var storage: StorageUsage?
-    #if os(iOS)
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var isSearchingWall = false
     @State private var isWallScrolled = false
-    #endif
 
     private var showsAnime: Bool { kindFilter != .manga }
     private var showsManga: Bool { kindFilter != .anime }
@@ -312,16 +310,17 @@ struct DownloadsView: View {
                     .fullScreenState()
                 } else {
                     #if os(iOS)
-                    if usesWall { wall } else { list }
+                    if usesWide { wide } else if usesWall { wall } else { list }
                     #else
-                    list
+                    if usesWide { wide } else { list }
                     #endif
                 }
             }
             #if os(iOS)
-            .modifier(DownloadsBar(isWall: usesWall, hasItems: hasAnything, sortOrder: $sortOrder) { wallSearchButton })
+            .modifier(DownloadsBar(isWall: usesWall || usesWide, hasItems: hasAnything, sortOrder: $sortOrder) { wallSearchButton })
             #else
             .navigationTitle("common.downloads")
+            .modifier(DarkBars(isActive: usesWide))
             .modifier(SortToolbar(isShown: hasAnything, sortOrder: $sortOrder))
             #endif
             // Re-measured whenever something finishes or is removed, off the main thread: an
@@ -489,18 +488,27 @@ struct DownloadsView: View {
         }
     }
 
-    #if os(iOS)
     // MARK: - Poster wall
 
+    private var usesWide: Bool {
+        DetailLayoutSetting.usesCinematic(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+    }
+
+    #if os(iOS)
     private var usesWall: Bool {
         DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
     }
+    #endif
 
     /// One downloaded title on the wall, a show or a manga.
     private struct WallTitle: Identifiable {
         let id: String
         let title: String
         let imageURL: String
+        /// The show's wide artwork, kept with its downloads.
+        var wideURL: String?
+        /// For its logo.
+        var media: Media?
         let progressText: String
         let fraction: Double
         let date: Date
@@ -517,6 +525,11 @@ struct DownloadsView: View {
                     let watched = watchedCount(group, moduleId: module.id, aniListID: snap.aniListID)
                     titles.append(WallTitle(
                         id: "\(module.id)/\(group.id)", title: group.mediaTitle, imageURL: posterURL(of: group, snapshot: snap),
+                        wideURL: snap.bannerFile.map { DownloadedMediaSnapshotStore.shared.localFileURL(in: snap, relative: $0).absoluteString },
+                        media: snap.aniListID.flatMap {
+                            LocalLibraryManager.lightweightMedia(aniListID: $0, malID: nil, title: group.mediaTitle, imageUrl: "",
+                                                                 episodes: nil, localSource: nil)
+                        },
                         progressText: watched == 0 ? String(localized: "downloads.episodes_count \(group.items.count)")
                                                    : String(localized: "downloads.count_of_watched \(watched) \(group.items.count)"),
                         fraction: Double(watched) / Double(max(group.items.count, 1)), date: group.lastDownloaded,
@@ -542,6 +555,99 @@ struct DownloadsView: View {
         return sortGroups(titles, title: \.title, date: \.date)
     }
 
+    /// The page of an iPad and a Mac, built like Home: the title downloaded last over its artwork,
+    /// what's coming in, then every title as a poster.
+    private var wide: some View {
+        let titles = wallTitles
+        let lead = isSearchingWall || !searchText.isEmpty ? nil : titles.max { $0.date < $1.date }
+        return WideWall(heroID: lead?.id) {
+            if let lead { WideArtwork(imageURL: lead.imageURL, wideURL: lead.wideURL, media: lead.media) }
+        } hero: {
+            if let lead {
+                VStack(alignment: .leading, spacing: 16) {
+                    Group {
+                        if let media = lead.media {
+                            TVDBTitleLogoView(media: media, maxHeight: 150, maxWidth: 460, alignment: .leading,
+                                              fallbackFont: .largeTitle.weight(.heavy))
+                        } else {
+                            Text(lead.title).font(.largeTitle.weight(.heavy)).lineLimit(3)
+                        }
+                    }
+                    .frame(maxWidth: 460, alignment: .leading)
+                    WideProgressLine(text: lead.progressText, fraction: lead.fraction > 0 ? lead.fraction : nil)
+                    NavigationLink { lead.page() } label: {
+                        WideCapsuleLabel(title: String(localized: "library.open"), icon: "arrow.up.right")
+                    }
+                    .pressable()
+                }
+            }
+        } rows: {
+            wideControls
+            VStack(spacing: 0) { wallActive }
+            if titles.isEmpty, !hasVisibleResults { nothingToShow.frame(maxWidth: .infinity, minHeight: 320) }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 18, alignment: .top)], spacing: 24) {
+                ForEach(titles) { title in
+                    NavigationLink { title.page() } label: { wideCard(title) }
+                        .buttonStyle(PressStyle())
+                        .contextMenu { title.menu() }
+                }
+            }
+            .padding(.horizontal, CinematicMetrics.margin)
+            VStack(spacing: 0) { wallFailed }
+            StorageSummaryRow(
+                usage: storage,
+                episodeCount: dm.items.filter { $0.state == .completed }.count,
+                chapterCount: mdm.items.filter { $0.state == .completed }.count,
+                animeColor: .white
+            )
+            .frame(maxWidth: 560)
+            .padding(.horizontal, CinematicMetrics.margin)
+        }
+        #if os(macOS)
+        .searchable(text: $searchText, prompt: String(localized: "downloads.search_downloads"))
+        #endif
+    }
+
+    private func wideCard(_ title: WallTitle) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            CompactPosterCard(title: title.title) {
+                CachedAsyncImage(urlString: title.imageURL)
+                    .overlay(alignment: .bottomLeading) {
+                        if title.fraction > 0 {
+                            GeometryReader { geo in
+                                Rectangle().fill(.white).frame(width: geo.size.width * min(title.fraction, 1), height: 4)
+                                    .frame(maxHeight: .infinity, alignment: .bottom)
+                            }
+                        }
+                    }
+            }
+            Text(title.progressText)
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.65))
+                .lineLimit(1)
+        }
+    }
+
+    private var wideControls: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            #if os(iOS)
+            if isSearchingWall {
+                WallSearchField(prompt: "downloads.search_downloads", text: $searchText).frame(maxWidth: 480)
+            }
+            #endif
+            if !dm.items.isEmpty && !mdm.items.isEmpty {
+                Picker("common.downloads", selection: $kindFilter) {
+                    ForEach(KindFilter.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 320)
+            }
+        }
+        .padding(.horizontal, CinematicMetrics.margin)
+    }
+
+    #if os(iOS)
     private var wall: some View {
         let titles = wallTitles
         let isActive = (showsAnime && !inProgress.isEmpty) || (showsManga && !mangaInProgress.isEmpty)
@@ -632,6 +738,8 @@ struct DownloadsView: View {
         .padding(.horizontal, FullScreenMetrics.margin)
         .wallHeaderShade(topInset: topInset, isScrolled: isWallScrolled)
     }
+
+    #endif
 
     /// What's downloading: each one's artwork fills with colour from the left as it comes in.
     @ViewBuilder private var wallActive: some View {
@@ -751,7 +859,6 @@ struct DownloadsView: View {
         }
         .accessibilityLabel(isSearchingWall ? LocalizedStringKey("common.cancel") : LocalizedStringKey("common.search"))
     }
-    #endif
 
     @ViewBuilder private var nothingToShow: some View {
         if searchText.isEmpty {
@@ -1266,7 +1373,6 @@ private struct DownloadProgressRow: View {
 
 // MARK: - Progress band (the wall's downloading / failed row)
 
-#if os(iOS)
 /// One download across the screen: its artwork in grey, filled with colour from the left as far as
 /// it has got.
 private struct DownloadBand: View {
@@ -1277,6 +1383,7 @@ private struct DownloadBand: View {
     var isWaiting = false
     var error: String?
     let button: (icon: String, label: String, run: () -> Void)
+    @Environment(\.cinematicRows) private var isWide
 
     var body: some View {
         Color(white: 0.1)
@@ -1326,12 +1433,15 @@ private struct DownloadBand: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, FullScreenMetrics.margin)
             }
-            .frame(height: 108)
-            .clipped()
+            .frame(height: isWide ? 88 : 108)
+            .clipShape(RoundedRectangle(cornerRadius: isWide ? 14 : 0, style: .continuous))
+            .padding(.horizontal, isWide ? CinematicMetrics.margin : 0)
+            .padding(.vertical, isWide ? 4 : 0)
             .contentShape(Rectangle())
     }
 }
 
+#if os(iOS)
 /// The list's title and sort button, or over the wall a clear bar with white ones.
 private struct DownloadsBar<Search: View>: ViewModifier {
     let isWall: Bool

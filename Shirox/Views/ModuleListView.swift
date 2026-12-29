@@ -27,16 +27,16 @@ struct ModuleListView: View {
     @State private var query = ""
     /// The module whose script is open in the editor.
     @State private var editingScriptOf: ModuleDefinition?
-    #if os(iOS)
+    #if !os(tvOS)
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
 
-    /// The iPhone's full-screen design: the source in use large at the top on its own colours, the
+    /// The full-screen design: the source in use large at the top on its own colours, the
     /// others as bare rows. In the system's light or dark, like the rest of Settings.
     private var usesFullScreen: Bool {
-        #if os(iOS)
-        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+        #if !os(tvOS)
+        DetailLayoutSetting.usesNewPages(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
         #else
         false
         #endif

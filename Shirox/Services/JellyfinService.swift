@@ -171,6 +171,11 @@ final class JellyfinService {
                                            tag: item.primaryImageTag, maxHeight: maxHeight)
     }
 
+    /// The wide artwork of a show or film; a server without one answers with an error.
+    func backdropURL(for item: JellyfinItem) -> URL? {
+        auth.serverURL.flatMap { JellyfinURLBuilder.imageURL(base: $0, itemId: item.id, type: "Backdrop", tag: nil, maxHeight: 1_400) }
+    }
+
     /// The poster to fill a screen with: an episode's own image is a wide still, so its show's.
     func posterURL(for item: JellyfinItem) -> URL? {
         guard item.type == "Episode", let seriesId = item.seriesId, let base = auth.serverURL else {

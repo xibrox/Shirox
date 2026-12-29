@@ -438,12 +438,12 @@ struct UpcomingCalendarView: View {
     #else
     @AppStorage(DetailLayoutSetting.scheduleCalendarKey) private var showsCalendar = true
     #endif
-    #if os(iOS)
+    #if !os(tvOS)
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var usesFullScreen: Bool {
-        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+        DetailLayoutSetting.usesNewPages(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
     }
     #endif
 
@@ -477,6 +477,8 @@ struct UpcomingCalendarView: View {
         .navigationTitle("shared.upcoming")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
+        #if !os(tvOS)
         .modifier(ScheduleBar(isClear: usesFullScreen))
         #endif
         .toolbar {
@@ -487,11 +489,14 @@ struct UpcomingCalendarView: View {
                     SimklKindMenu(kind: $vm.simklKind) { String(localized: "home.upcoming \($0.simklKindTitle)") }
                 } else {
                     // A Mac shows the navigation title already, at the toolbar's leading edge.
-                    #if !os(macOS)
+                    #if os(iOS)
+                    // An iPad's tab bar is in its place, which pushed it down onto the artwork.
+                    if !(usesFullScreen && horizontalSizeClass == .regular) {
+                        Text("shared.upcoming").font(.headline)
+                            .foregroundStyle(usesFullScreen ? Color.white : .primary)
+                    }
+                    #elseif os(tvOS)
                     Text("shared.upcoming").font(.headline)
-                        #if os(iOS)
-                        .foregroundStyle(usesFullScreen ? Color.white : .primary)
-                        #endif
                     #endif
                 }
             }
@@ -535,20 +540,30 @@ struct UpcomingCalendarView: View {
     @ViewBuilder private var schedule: some View {
         #if os(tvOS)
         list
-        #elseif os(iOS)
+        #else
         if usesFullScreen {
-            if showsCalendar {
+            #if os(iOS)
+            if horizontalSizeClass == .regular {
+                wideSchedule
+            } else if showsCalendar {
                 FullScreenScheduleCalendar(vm: vm, selectedDay: $selectedDay) { await refresh() }
             } else {
                 FullScreenSchedule(days: vm.week, status: vm.status, selectedDay: $selectedDay) { await refresh() }
             }
+            #else
+            wideSchedule
+            #endif
         } else {
             dayPage
         }
-        #else
-        dayPage
         #endif
     }
+
+    #if !os(tvOS)
+    private var wideSchedule: some View {
+        WideSchedule(vm: vm, showsCalendar: showsCalendar, selectedDay: $selectedDay) { await refresh() }
+    }
+    #endif
 
     private struct LoadID: Hashable {
         let kind: MediaKind
@@ -823,7 +838,7 @@ struct StatusDot: View {
     }
 }
 
-#if os(iOS)
+#if !os(tvOS)
 /// A clear bar over the full-screen schedule's artwork; the system's own otherwise.
 private struct ScheduleBar: ViewModifier {
     let isClear: Bool

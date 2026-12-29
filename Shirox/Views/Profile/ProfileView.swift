@@ -39,7 +39,7 @@ struct ProfileView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var usesFullScreen: Bool {
-        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+        DetailLayoutSetting.usesNewPages(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
     }
 
     @ObservedObject private var anilistAuth = AniListAuthManager.shared
@@ -111,7 +111,7 @@ struct ProfileView: View {
                 loadingState
                     .fullScreenState()
             } else if usesFullScreen {
-                #if os(iOS)
+                #if !os(tvOS)
                 fullScreenPage
                 #endif
             } else {
@@ -171,7 +171,7 @@ struct ProfileView: View {
         }
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     // MARK: - Full-screen layout
 
     private var fullScreenPage: some View {
@@ -182,6 +182,7 @@ struct ProfileView: View {
             title: vm.user?.name ?? username,
             imageURL: vm.user?.bannerImage ?? picture,
             isBlurred: vm.user?.bannerImage == nil,
+            maxContentWidth: selectedTab == .favourites ? .infinity : 860,
             onRefresh: { await refresh() },
             heading: {
                 VStack(alignment: .leading, spacing: 12) {

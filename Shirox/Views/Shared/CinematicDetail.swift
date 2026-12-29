@@ -50,6 +50,13 @@ enum DetailLayoutSetting {
         #endif
     }
 
+    /// The new design on the pages other than Home and the AniList ones: an iPhone's, or the wide one
+    /// of an iPad and a Mac.
+    static func usesNewPages(enabled: Bool, horizontalSizeClass: UserInterfaceSizeClass?) -> Bool {
+        usesFullScreen(enabled: enabled, horizontalSizeClass: horizontalSizeClass)
+            || usesCinematic(enabled: enabled, horizontalSizeClass: horizontalSizeClass)
+    }
+
     /// The full-screen layout, one title's artwork filling the page: an iPhone, or an iPad app
     /// in a split as narrow as one.
     static func usesFullScreen(enabled: Bool, horizontalSizeClass: UserInterfaceSizeClass?) -> Bool {
@@ -73,6 +80,7 @@ struct CinematicPage<Backdrop: View, Hero: View, Rows: View>: View {
     var leadingInset: CGFloat = 0
     /// How much of the window the title block's screen takes; the first row peeks in below.
     var heroFraction: CGFloat = 0.5
+    var minHeroHeight: CGFloat = 380
     /// How dark the artwork gets once the rows have scrolled over it: 1 is black.
     var maxDim: CGFloat = 0.6
     /// Pull to refresh, where the page has one.
@@ -89,7 +97,7 @@ struct CinematicPage<Backdrop: View, Hero: View, Rows: View>: View {
             // With the toolbar's height: a Mac window counts it as safe area, and the first screen
             // came up short of the window by that much, the first row peeking in under the title.
             let windowHeight = geo.size.height + geo.safeAreaInsets.top
-            let heroHeight = max(windowHeight * heroFraction, 380)
+            let heroHeight = max(windowHeight * heroFraction, minHeroHeight)
             let dim = min(scrolled / max(heroHeight * (maxDim >= 1 ? 0.6 : 0.7), 1), 1)
 
             ZStack(alignment: .topLeading) {
@@ -177,8 +185,8 @@ struct CinematicPage<Backdrop: View, Hero: View, Rows: View>: View {
             Color.black
         }
         .padding(.top, -Self.blackoutFade)
-        // Under the page's bottom margin too, and out to the window's leading edge.
-        .padding(.bottom, -120)
+        // On under a page shorter than the window too, and out to the window's leading edge.
+        .padding(.bottom, -3_000)
         .padding(.leading, -leadingInset)
         .allowsHitTesting(false)
     }

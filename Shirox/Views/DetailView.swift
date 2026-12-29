@@ -92,7 +92,7 @@ struct DetailView: View {
     @State private var leadingInset: CGFloat = 0
 
     private var usesFullScreen: Bool {
-        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+        DetailLayoutSetting.usesNewPages(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
     }
 
     private var platformBackground: Color {
@@ -132,7 +132,7 @@ struct DetailView: View {
             platformBackground.ignoresSafeArea()
             if vm.isLoadingDetail && vm.detail == nil {
                 if usesFullScreen {
-                    #if os(iOS)
+                    #if !os(tvOS)
                     FullScreenDetailSkeleton(title: item.title, imageURL: posterURL)
                     #endif
                 } else {
@@ -140,7 +140,7 @@ struct DetailView: View {
                 }
             } else if let detail = vm.detail {
                 if usesFullScreen {
-                    #if os(iOS)
+                    #if !os(tvOS)
                     fullScreenContent(detail: detail)
                     #endif
                 } else {
@@ -251,8 +251,8 @@ struct DetailView: View {
         .ignoresSafeArea(edges: [.top, .leading])
     }
 
-    #if os(iOS)
-    /// The iPhone page: artwork, title and Watch on the first screen, then the episodes, related
+    #if !os(tvOS)
+    /// The new design's page: artwork, title and Watch on the first screen, then the episodes, related
     /// titles and details as tabs.
     private func fullScreenContent(detail: MediaDetail) -> some View {
         let hasEpisodes = !isSingleEpisode(detail)
@@ -270,6 +270,7 @@ struct DetailView: View {
             synopsis: detail.description,
             imageURL: posterURL,
             tvdbID: (vm.aniListID ?? aniListID).map { ($0, .anilist) },
+            media: vm.aniListMedia,
             space: "detailScroll",
             onMore: showDetails
         ) {
@@ -479,7 +480,8 @@ struct DetailView: View {
         mainContent
         .observeSafeAreaLeading($leadingInset)
         #if os(iOS)
-        .ignoresSafeArea(edges: [.top, .leading])
+        // The new design's wide page does this itself, and needs to know the sidebar's width to.
+        .ignoresSafeArea(edges: usesFullScreen && horizontalSizeClass == .regular ? [] : [.top, .leading])
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundHidden()
         .scrollAwareNavTitle(item.title)
@@ -501,6 +503,7 @@ struct DetailView: View {
         .modifier(DarkBars(isActive: usesFullScreen && (vm.detail != nil || vm.isLoadingDetail)))
         #elseif os(macOS)
         .navigationTitle(vm.detail?.title ?? item.title)
+        .modifier(DarkBars(isActive: usesFullScreen))
         // In the window's toolbar on a Mac, where a button floating over the episode list
         // covered the play buttons under the pointer.
         .toolbar {
@@ -1914,7 +1917,7 @@ struct DetailView: View {
                 }
                 // Without a match on AniList there are no pictures or titles, only numbers: a list.
                 if usesFullScreen, (vm.aniListID ?? aniListID) != nil {
-                    #if os(iOS)
+                    #if !os(tvOS)
                     let resume = continueWatchingItem(for: detail)
                     episodeCards(displayedEpisodes, initialIndex: resume.flatMap { resume in
                         displayedEpisodes.firstIndex { resume.matchesEpisode(number: Int($0.number), href: $0.href) }
@@ -2081,7 +2084,7 @@ struct DetailView: View {
         .padding(.top, 12)
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     /// The full-screen page's episodes: the same row of cards as on a tracked show's page.
     private func episodeCards<Item: Identifiable, Card: View>(_ items: [Item], initialIndex: Int?,
                                                               @ViewBuilder card: @escaping (Item) -> Card) -> some View {
@@ -2274,7 +2277,6 @@ struct DetailView: View {
                 }
                 .frame(maxWidth: .infinity).padding(.top, 40)
             } else {
-                #if os(iOS)
                 if usesFullScreen {
                     // Opens on the first unwatched one.
                     episodeCards(sorted, initialIndex: sorted.firstIndex {
@@ -2283,9 +2285,6 @@ struct DetailView: View {
                 } else {
                     offlineRows(sorted, detail: detail, snapshot: snapshot)
                 }
-                #else
-                offlineRows(sorted, detail: detail, snapshot: snapshot)
-                #endif
             }
         }
         .alert(

@@ -46,7 +46,7 @@ struct ProfileActivityView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            #if os(iOS)
+            #if !os(tvOS)
             if isFullScreen {
                 fullScreenContent
             } else {
@@ -132,7 +132,7 @@ struct ProfileActivityView: View {
         content
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     private var fullScreenContent: some View {
         LazyVStack(alignment: .leading, spacing: 26) {
             HStack(spacing: 6) {

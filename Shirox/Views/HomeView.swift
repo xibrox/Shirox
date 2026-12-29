@@ -253,7 +253,7 @@ struct HomeView: View {
                             .pressable()
                         }
                     }
-                    .fullScreenState()
+                    .fullScreenState(onlyPhone: true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .transition(.opacity)
                 } else if isPhoneLayout {

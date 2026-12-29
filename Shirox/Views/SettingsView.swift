@@ -113,7 +113,7 @@ private struct ProfileSettingsRow: View {
 }
 #endif
 
-#if os(iOS)
+#if !os(tvOS)
 /// The active profile at the top of the full-screen Settings.
 private struct SettingsProfileHeader: View {
     @ObservedObject private var profiles = ProfileManager.shared
@@ -243,7 +243,7 @@ struct SettingsView: View {
     #if !os(tvOS)
     @State private var totalUsage = 0
     #endif
-    #if os(iOS)
+    #if !os(tvOS)
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
     @State private var isScrolled = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -277,8 +277,12 @@ struct SettingsView: View {
             Group {
                 #if os(macOS)
                 // Grouped, as the Mac's own settings are; a List there draws one long flat column.
-                Form { sections }
-                    .formStyle(.grouped)
+                if usesFullScreen {
+                    fullScreenPage
+                } else {
+                    Form { sections }
+                        .formStyle(.grouped)
+                }
                 #elseif os(iOS)
                 if usesFullScreen {
                     fullScreenPage
@@ -330,11 +334,11 @@ struct SettingsView: View {
         }
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     // MARK: - Full-screen design
 
     private var usesFullScreen: Bool {
-        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+        DetailLayoutSetting.usesNewPages(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
     }
 
     /// The profile large at the top on its own colour, the main pages as tiles, the rest as rows.
@@ -345,32 +349,22 @@ struct SettingsView: View {
                 Button { ProfileManager.shared.isPickerShown = true } label: { SettingsProfileHeader() }
                     .pressable(scale: 0.98)
 
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    ForEach([SettingsPage.general, .player, .subtitles, .reader, .modules, .providers, .library, .downloads]) { page in
+                LazyVGrid(columns: isWide ? [GridItem(.adaptive(minimum: 210), spacing: 10)] : [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
+                          spacing: 10) {
+                    ForEach([SettingsPage.general, .player, .subtitles, .reader, .modules, .providers, .library, .downloads].filter(\.isAvailable)) { page in
                         NavigationLink { page.destination } label: { tile(page) }
                             .pressable(scale: 0.96)
                     }
                 }
 
-                VStack(spacing: 0) {
-                    ForEach([SettingsPage.storage, .backup, .logs, .network]) { page in
-                        NavigationLink { page.destination } label: { plainRow(page.icon, page.title, value: value(of: page)) }
-                            .buttonStyle(.plain)
+                if isWide {
+                    HStack(alignment: .top, spacing: 48) {
+                        otherPages
+                        aboutRows
                     }
-                }
-
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("settings.section_about").font(.system(size: 22, weight: .heavy)).tracking(-0.4)
-                        .padding(.bottom, 6)
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach([LegalPage.imprint, .privacy, .contributors, .licenses], id: \.title) { page in
-                        NavigationLink { LegalWebView(page: page) } label: { plainRow(page.icon, page.title) }
-                            .buttonStyle(.plain)
-                    }
-                    copyRow(plainRow(Platform.icon, String(localized: "settings.platform"), value: Platform.summary, opens: false),
-                            copying: Platform.summary, toast: String(localized: "settings.platform_copied"))
-                    copyRow(plainRow("info.circle", String(localized: "modules.version"), value: Self.appVersion, opens: false),
-                            copying: Self.appVersion, toast: String(localized: "settings.version_copied"))
+                } else {
+                    otherPages
+                    aboutRows
                 }
 
                 tmdbNotice
@@ -378,16 +372,56 @@ struct SettingsView: View {
             .padding(.horizontal, FullScreenMetrics.margin)
             .padding(.top, 20)
             .padding(.bottom, 32)
-            .background(alignment: .top) { SettingsProfileGlow() }
+            // Kept to a width the eye can follow, in the middle of an iPad's or a Mac's window.
+            .frame(maxWidth: 1_040)
+            .frame(maxWidth: .infinity)
+            // On under the sidebar, which would cut it off in a straight line.
+            .background(alignment: .top) { SettingsProfileGlow().padding(.leading, isWide ? -400 : 0) }
+            #if os(iOS)
             // The page starts under the clock, so any scrolling brings it near the top edge.
             .reportsScrolled(past: -30, to: $isScrolled)
+            #endif
         }
+        #if os(iOS)
         .clockBlur(isShown: isScrolled)
         .background(Color(.systemBackground).ignoresSafeArea())
         // Hidden, but still the name on the back button of the pages opened from here.
         .navigationTitle("settings.settings")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarHidden(true)
+        #else
+        .background(Color(NSColor.windowBackgroundColor).ignoresSafeArea())
+        .modifier(DarkBars(isActive: true))
+        #endif
+    }
+
+    private var isWide: Bool {
+        DetailLayoutSetting.usesCinematic(enabled: true, horizontalSizeClass: horizontalSizeClass)
+    }
+
+    private var otherPages: some View {
+        VStack(spacing: 0) {
+            ForEach([SettingsPage.storage, .backup, .logs, .network].filter(\.isAvailable)) { page in
+                NavigationLink { page.destination } label: { plainRow(page.icon, page.title, value: value(of: page)) }
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var aboutRows: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("settings.section_about").font(.system(size: 22, weight: .heavy)).tracking(-0.4)
+                .padding(.bottom, 6)
+                .accessibilityAddTraits(.isHeader)
+            ForEach([LegalPage.imprint, .privacy, .contributors, .licenses], id: \.title) { page in
+                NavigationLink { LegalWebView(page: page) } label: { plainRow(page.icon, page.title) }
+                    .buttonStyle(.plain)
+            }
+            copyRow(plainRow(Platform.icon, String(localized: "settings.platform"), value: Platform.summary, opens: false),
+                    copying: Platform.summary, toast: String(localized: "settings.platform_copied"))
+            copyRow(plainRow("info.circle", String(localized: "modules.version"), value: Self.appVersion, opens: false),
+                    copying: Self.appVersion, toast: String(localized: "settings.version_copied"))
+        }
     }
 
     private func tile(_ page: SettingsPage) -> some View {

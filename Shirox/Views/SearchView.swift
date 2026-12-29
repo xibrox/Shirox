@@ -166,7 +166,7 @@ struct SearchView: View {
     }
 
     private var usesFullScreen: Bool {
-        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: sizeClass)
+        DetailLayoutSetting.usesNewPages(enabled: fullScreenLayout, horizontalSizeClass: sizeClass)
     }
 
     /// The first result's poster, for the page's background.

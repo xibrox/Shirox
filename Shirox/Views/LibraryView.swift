@@ -45,8 +45,8 @@ struct LibraryView: View {
     #else
     @AppStorage("libraryGridLayout") private var gridLayout = false
     #endif
-    #if os(iOS)
-    /// An iPhone's poster wall, instead of rows.
+    #if !os(tvOS)
+    /// The new design's posters over artwork, instead of rows.
     @AppStorage("libraryWallLayout") private var wallLayout = true
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
     @State private var isSearchingWall = false
@@ -265,10 +265,10 @@ struct LibraryView: View {
         }
     }
 
-    /// Whether the picked layout is the posters one: the wall on an iPhone, the grid elsewhere.
+    /// Whether the picked layout is the posters one: the wall in the new design, the grid in the old.
     private var postersLayout: Binding<Bool> {
-        #if os(iOS)
-        if DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass) { return $wallLayout }
+        #if !os(tvOS)
+        if DetailLayoutSetting.usesNewPages(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass) { return $wallLayout }
         #endif
         return $gridLayout
     }
@@ -599,20 +599,28 @@ struct LibraryView: View {
         return vm.selectedCustomList ?? vm.selectedStatus.displayName(for: vm.mediaType)
     }
 
-    /// My Library's lists side by side: everything, the statuses, the collections and a new one.
+    /// The lists side by side: the statuses and custom lists, and in My Library everything and a new one.
     private func localListRow(margin: CGFloat = 0) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    LibraryListPill(title: String(localized: "common.all"), isSelected: vm.showsAll) { vm.selectAll() }
-                        .id(Self.allPill)
+                    if vm.isLocal {
+                        LibraryListPill(title: String(localized: "common.all"), isSelected: vm.showsAll) { vm.selectAll() }
+                            .id(Self.allPill)
+                    }
                     ForEach(orderedStatuses) { status in
                         LibraryListPill(title: status.displayName(for: vm.mediaType), isSelected: vm.isShowing(status)) {
                             vm.selectStatus(status)
                         }
                         .id(status.rawValue)
                     }
-                    ForEach(localLibrary.collections) { collection in
+                    if !vm.isLocal {
+                        ForEach(vm.customListNames, id: \.self) { name in
+                            LibraryListPill(title: name, isSelected: vm.selectedCustomList == name) { vm.selectCustomList(name) }
+                                .id(Self.pillID(name))
+                        }
+                    }
+                    ForEach(vm.isLocal ? localLibrary.collections : []) { collection in
                         LibraryListPill(title: collection.name, isSelected: vm.selectedCustomList == collection.name) {
                             vm.selectCustomList(collection.name)
                         }
@@ -626,15 +634,17 @@ struct LibraryView: View {
                             }
                         }
                     }
-                    Button { startNewCollection(for: nil) } label: {
-                        IconView("plus")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(width: 36, height: 34)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .contentShape(Capsule())
+                    if vm.isLocal {
+                        Button { startNewCollection(for: nil) } label: {
+                            IconView("plus")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(width: 36, height: 34)
+                                .background(.ultraThinMaterial, in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("library.new_collection")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("library.new_collection")
                 }
                 .padding(.horizontal, margin)
             }
@@ -732,7 +742,7 @@ struct LibraryView: View {
         .onTapGesture { openManga(entry) }
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     /// True when the scrolling list (rather than a loading / empty / error state) is on screen.
     private var showsLibraryList: Bool {
         !vm.isLoading && vm.error == nil && !displayedEntries.isEmpty
@@ -1112,6 +1122,9 @@ struct LibraryView: View {
         .gooeyRefreshable { await refreshLibrary() }
     }
 
+    #endif
+
+    #if !os(tvOS)
     /// A card: tap opens it, the pencil edits it, holding it offers both and a quick +1.
     private func gridCard(_ entry: LibraryEntry) -> some View {
         Button { openFromGrid(entry) } label: {
@@ -1137,7 +1150,9 @@ struct LibraryView: View {
             }
         }
         .zoomSource(entry.id, in: sheetZoom)
+        #if os(iOS)
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12))
+        #endif
         .contextMenu { entryMenu(entry) }
     }
     #endif
@@ -1170,6 +1185,141 @@ struct LibraryView: View {
             .listRowBackground(Color.clear)
         }
     }
+
+    #if !os(tvOS)
+    // MARK: - iPad and Mac
+
+    private var usesWide: Bool {
+        wallLayout && DetailLayoutSetting.usesCinematic(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+    }
+
+    /// The page of an iPad and a Mac, built like Home: the title gone on with last over its artwork,
+    /// then the lists in one line and every title as a poster.
+    private var wide: some View {
+        let entries = displayedEntries
+        let isSearching = isSearchingWall || !searchText.isEmpty
+        let resumable = isSearching || !showsLibraryList ? nil : lastWatched(in: entries)
+        let lead = isSearching || !showsLibraryList ? nil : resumable?.entry ?? entries.first
+        // While another list loads the top keeps its height, so the lists don't jump.
+        return WideWall(heroID: lead?.media.uniqueId ?? (vm.isLoading ? "loading" : nil),
+                        onRefresh: { await refreshLibrary() }, backdrop: {
+            if let lead {
+                WideArtwork(imageURL: lead.media.coverImage.extraLarge ?? lead.media.coverImage.large ?? "",
+                            media: lead.media)
+            }
+        }, hero: {
+            if let lead { wideHero(lead, resuming: resumable?.item) }
+        }, rows: {
+            wideControls
+            if showsLibraryList {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 18, alignment: .top)], spacing: 24) {
+                    ForEach(entries, id: \.media.uniqueId) { gridCard($0) }
+                }
+                .padding(.horizontal, CinematicMetrics.margin)
+            } else {
+                statusContent.frame(maxWidth: .infinity, minHeight: 320)
+            }
+            if let request = simklSearchRequest {
+                Button { simklSearch = request } label: {
+                    Label("library.search_simkl_for \(request.query)", icon: "magnifyingglass").frame(minHeight: 44)
+                }
+                .pressable()
+                .frame(maxWidth: .infinity)
+            }
+        })
+    }
+
+    private func wideHero(_ entry: LibraryEntry, resuming item: ContinueWatchingItem?) -> some View {
+        let card = LibraryGridCard(entry: entry, scoreFormat: scoreFormat(for: entry))
+        return VStack(alignment: .leading, spacing: 16) {
+            TVDBTitleLogoView(media: entry.media, maxHeight: 150, maxWidth: 460, alignment: .leading,
+                              fallbackFont: .largeTitle.weight(.heavy))
+                .frame(maxWidth: 460, alignment: .leading)
+            WideProgressLine(text: card.progressText, fraction: card.fraction)
+            HStack(spacing: 12) {
+                Button {
+                    if let item { ContinueWatchingResume.resume(item) } else { openFromGrid(entry) }
+                } label: {
+                    WideCapsuleLabel(title: item == nil ? String(localized: "library.open") : String(localized: "shared.continue"),
+                                     icon: item == nil ? "arrow.up.right" : "play.fill")
+                }
+                .pressable()
+                if item != nil {
+                    CinematicCircleButton(systemImage: "arrow.up.right", help: String(localized: "library.open")) { openFromGrid(entry) }
+                }
+                if let quick = quickProgress(entry) {
+                    CinematicCircleButton(systemImage: "plus", help: quick.title) { Task { await quick.run() } }
+                }
+                CinematicCircleButton(systemImage: "pencil", help: String(localized: "library.edit")) { editEntry(entry) }
+            }
+        }
+    }
+
+    /// The lists, then the kind, the service and the genres as menus, all in one line.
+    private var wideControls: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            #if os(iOS)
+            if isSearchingWall {
+                WallSearchField(prompt: "library.search_library", text: $searchText)
+                    .frame(maxWidth: 480)
+                    .padding(.horizontal, CinematicMetrics.margin)
+            }
+            #endif
+            HStack(spacing: 10) {
+                localListRow(margin: CinematicMetrics.margin)
+                wideMenu(vm.mediaType.pillTitle, icon: vm.mediaType.pillIcon) {
+                    ForEach(vm.source.mediaKinds, id: \.self) { kind in
+                        Button { vm.selectMediaType(kind) } label: {
+                            if kind == vm.mediaType { Label(kind.pillTitle, icon: "checkmark") } else { Text(kind.pillTitle) }
+                        }
+                    }
+                }
+                if LibrarySourceSwitcher.sources(anilist: anilistAuth.isLoggedIn, mal: malAuth.isLoggedIn, simkl: simklAuth.isLoggedIn).count > 1 {
+                    wideMenu(sourceName, icon: "books.vertical.fill") {
+                        LibrarySourceSwitcher(selected: vm.source, isMenu: true) { vm.selectSource($0) }
+                    }
+                }
+                if !availableGenres.isEmpty { genreFilterMenu() }
+            }
+            .padding(.trailing, CinematicMetrics.margin)
+        }
+    }
+
+    private var sourceName: String {
+        switch vm.source {
+        case .local: return String(localized: "common.my_library")
+        case .simkl: return "Simkl"
+        case .provider(let type): return type.displayName
+        }
+    }
+
+    private func wideMenu<Items: View>(_ title: String, icon: String, @ViewBuilder items: () -> Items) -> some View {
+        Menu(content: items) {
+            LibraryFilterLabel(systemImage: icon, text: title, isActive: false, collapsed: false)
+        }
+        .menuIndicator(.hidden)
+        .foregroundStyle(.primary)
+        .buttonStyle(.plain)
+        .fixedSize()
+    }
+
+    /// The title in this list watched last that has an episode to go on with.
+    private func lastWatched(in entries: [LibraryEntry]) -> (entry: LibraryEntry, item: ContinueWatchingItem)? {
+        for item in continueWatching.items.sorted(by: { $0.lastWatchedAt > $1.lastWatchedAt }) {
+            if let entry = entries.first(where: { !$0.media.isManga && Self.isStopped(item, in: $0) }) { return (entry, item) }
+        }
+        return nil
+    }
+
+    private static func isStopped(_ item: ContinueWatchingItem, in entry: LibraryEntry) -> Bool {
+        guard !item.streamUrl.isEmpty else { return false }
+        switch entry.media.provider {
+        case .anilist: return item.aniListID == entry.media.id
+        case .mal: return item.malID == entry.media.id
+        default: return false
+        }
+    }
+    #endif
 
     #if os(iOS)
     // MARK: - Poster wall
@@ -1272,14 +1422,7 @@ struct LibraryView: View {
 
     /// The saved episode to go on with, when it has a stream to play.
     private func resumeItem(for entry: LibraryEntry) -> ContinueWatchingItem? {
-        continueWatching.items.first { item in
-            guard !item.streamUrl.isEmpty else { return false }
-            switch entry.media.provider {
-            case .anilist: return item.aniListID == entry.media.id
-            case .mal: return item.malID == entry.media.id
-            default: return false
-            }
-        }
+        continueWatching.items.first { Self.isStopped($0, in: entry) }
     }
 
     /// The bar's left side: the list on screen, which opens the choice of lists.
@@ -1433,37 +1576,48 @@ struct LibraryView: View {
 
     // MARK: - Library content
 
+    #if !os(iOS)
+    /// The old look of a Mac: the switchers over the grid or the rows.
+    @ViewBuilder private var classicContent: some View {
+        LibrarySourceSwitcher(selected: vm.source) { vm.selectSource($0) }
+        mediaTypeSegment
+            .padding(.horizontal, 16)
+            .padding(.top, 6)
+        // Combined row: Status on left, Genres on right
+        filterCapsuleRow
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        if vm.isLoading || vm.error != nil || displayedEntries.isEmpty {
+            statusContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let request = simklSearchRequest {
+                Button("library.search_simkl_for \(request.query)") { simklSearch = request }
+                    .padding(.bottom, 16)
+            }
+        } else {
+            entriesList
+        }
+    }
+    #endif
+
     private var libraryContentBase: some View {
         VStack(spacing: 0) {
             #if os(iOS)
             // One List (or, laid out as a grid, one scroll view) in every state, the header rows
             // included — see `entriesList`.
-            if usesWall {
+            if usesWide {
+                wide
+            } else if usesWall {
                 wall
             } else if gridLayout {
                 gridScroll
             } else {
                 entriesList
             }
+            #elseif os(macOS)
+            if usesWide { wide } else { classicContent }
             #else
-            LibrarySourceSwitcher(selected: vm.source) { vm.selectSource($0) }
-            mediaTypeSegment
-                .padding(.horizontal, 16)
-                .padding(.top, 6)
-            // Combined row: Status on left, Genres on right
-            filterCapsuleRow
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-            if vm.isLoading || vm.error != nil || displayedEntries.isEmpty {
-                statusContent
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if let request = simklSearchRequest {
-                    Button("library.search_simkl_for \(request.query)") { simklSearch = request }
-                        .padding(.bottom, 16)
-                }
-            } else {
-                entriesList
-            }
+            classicContent
             #endif
         }
         // Manga rows open from code: module-source rows straight to their page, provider-synced
@@ -1504,7 +1658,10 @@ struct LibraryView: View {
                 }
                 .padding(.horizontal, 6)
             } else {
-                accountToolbarItem
+                HStack(spacing: 14) {
+                    if usesWide { wallSearchButton }
+                    accountToolbarItem
+                }
             }
         }
         #else
@@ -1540,9 +1697,10 @@ struct LibraryView: View {
             Task { await vm.refresh() }
         }
         #if os(iOS)
-        .modifier(LibraryBarStyle(isWall: usesWall, searchText: $searchText))
+        .modifier(LibraryBarStyle(isWall: usesWall || usesWide, searchText: $searchText))
         #elseif os(macOS)
         .navigationTitle("common.library")
+        .modifier(DarkBars(isActive: usesWide))
         // The window toolbar's field filters the library (see `MacToolbarSearch`).
         .modifier(MacToolbarFilter(text: $searchText))
         #else

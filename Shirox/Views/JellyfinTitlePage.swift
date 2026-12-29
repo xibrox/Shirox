@@ -25,7 +25,7 @@ struct JellyfinTitlePage: View {
     private var isFilm: Bool { title.type == "Movie" }
     private var overview: String { title.overview ?? "" }
     private var usesFullScreen: Bool {
-        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+        DetailLayoutSetting.usesNewPages(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
     }
 
     /// What Watch plays: the film, or the episode stopped in, else the first not seen yet.
@@ -76,7 +76,7 @@ struct JellyfinTitlePage: View {
 
     @ViewBuilder private var page: some View {
         if usesFullScreen {
-            #if os(iOS)
+            #if !os(tvOS)
             fullScreenPage
                 .toolbarBackgroundHidden()
                 .modifier(DarkBars(isActive: true))
@@ -89,7 +89,7 @@ struct JellyfinTitlePage: View {
 
     // MARK: - Layouts
 
-    #if os(iOS)
+    #if !os(tvOS)
     private var fullScreenPage: some View {
         let tab = Binding(get: { isFilm ? 1 : selectedTab }, set: { selectedTab = $0 })
         let details = (id: 1, title: String(localized: "library.details"))
@@ -98,6 +98,7 @@ struct JellyfinTitlePage: View {
             facts: [title.communityRating.map { String(format: "%.1f", $0) }, title.productionYear.map(String.init)].compactMap { $0 },
             synopsis: overview,
             imageURL: JellyfinService.shared.imageURL(for: title, maxHeight: 1_400)?.absoluteString ?? "",
+            wideImageURL: JellyfinService.shared.backdropURL(for: title)?.absoluteString,
             space: "jellyfinTitle",
             onMore: isFilm ? nil : { withAnimation(.easeInOut(duration: 0.22)) { selectedTab = 1 } }
         ) {
@@ -274,7 +275,7 @@ struct JellyfinTitlePage: View {
             } else if isLoading {
                 ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
             } else if usesFullScreen {
-                #if os(iOS)
+                #if !os(tvOS)
                 CinematicShelf(items: shown, initialIndex: shown.firstIndex { $0.id == next?.id }) { episode in
                     episodeItem(episode, style: .card)
                         .frame(width: FullScreenMetrics.episodeCardWidth)

@@ -24,7 +24,7 @@ struct ProfileSocialView: View {
 
     var body: some View {
         Group {
-            #if os(iOS)
+            #if !os(tvOS)
             if isFullScreen { fullScreenContent } else { list }
             #else
             list
@@ -36,7 +36,7 @@ struct ProfileSocialView: View {
         }
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     private var fullScreenContent: some View {
         LazyVStack(alignment: .leading, spacing: 18) {
             if !isMAL {

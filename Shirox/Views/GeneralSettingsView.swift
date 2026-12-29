@@ -125,12 +125,19 @@ struct GeneralSettingsView: View {
 
             if DetailLayoutSetting.isOffered {
                 Section {
+                    Toggle("settings.full_screen_design", isOn: $fullScreenLayout)
+                        .switchTint()
+                } header: {
+                    Text("settings.layout")
+                } footer: {
+                    Text("settings.wide_design_note")
+                }
+
+                Section {
                     Toggle("settings.cinematic_home", isOn: $cinematicHomeLayout)
                         .switchTint()
                     Toggle("settings.cinematic_detail_pages", isOn: $cinematicDetailLayout)
                         .switchTint()
-                } header: {
-                    Text("settings.layout")
                 } footer: {
                     Text("settings.cinematic_note")
                 }

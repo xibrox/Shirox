@@ -9,11 +9,13 @@ struct ProfileFavouritesView: View {
 
     @State private var targetMediaId: Int?
 
-    private let columns = [
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12)
-    ]
+    /// On an iPad's or a Mac's page, which fits more to a row.
+    @Environment(\.cinematicRows) private var isWide
+
+    private var columns: [GridItem] {
+        isWide ? [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 18, alignment: .top)]
+            : Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    }
 
     var body: some View {
         Group {
@@ -49,7 +51,8 @@ struct ProfileFavouritesView: View {
                 .onAppear { onShow(media) }
             }
         }
-        .padding(16)
+        .padding(.vertical, 16)
+        .padding(.horizontal, isWide ? CinematicMetrics.margin : 16)
     }
 
     #if os(iOS)

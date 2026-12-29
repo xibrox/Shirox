@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// Search and the See all lists on an iPhone in the full-screen design: small cards, three to a
-/// row with the title under each poster, on a blur of the first one's artwork. Many titles have to
+/// Search and the See all lists in the full-screen design: small cards with the title under each
+/// poster, three to a row on an iPhone, on a blur of the first one's artwork. Many titles have to
 /// be on screen at once there, so they don't get the wall's large tiles.
 extension View {
     /// Everywhere else this changes nothing, nor where `isActive` is false.
     func fullScreenGrid(imageURL: String = "", isActive: Bool = true) -> some View {
-        #if os(iOS)
+        #if !os(tvOS)
         modifier(FullScreenGridPage(imageURL: imageURL, isActive: isActive))
         #else
         self
@@ -15,7 +15,7 @@ extension View {
 
     /// The blur for a grid inside such a page, which knows its titles when the page doesn't.
     func fullScreenGridGround(_ imageURL: String?) -> some View {
-        #if os(iOS)
+        #if !os(tvOS)
         modifier(FullScreenGridGround(imageURL: imageURL))
         #else
         self
@@ -23,7 +23,7 @@ extension View {
     }
 }
 
-#if os(iOS)
+#if !os(tvOS)
 private struct FullScreenGridPage: ViewModifier {
     let imageURL: String
     let isActive: Bool
@@ -32,7 +32,7 @@ private struct FullScreenGridPage: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
     private var isOn: Bool {
-        isActive && DetailLayoutSetting.usesFullScreen(enabled: isEnabled, horizontalSizeClass: horizontalSizeClass)
+        isActive && DetailLayoutSetting.usesNewPages(enabled: isEnabled, horizontalSizeClass: horizontalSizeClass)
     }
 
     // One tree for both looks: a branch would start the page over when the size class changes.
@@ -70,16 +70,24 @@ extension EnvironmentValues {
     }
 }
 
-/// A grid of poster cards: `columns`, or the full-screen design's three.
+/// A grid of poster cards: `columns`, or the full-screen design's three, and as many as fit on an
+/// iPad and a Mac.
 struct CardGrid<Content: View>: View {
     let columns: [GridItem]
     @ViewBuilder let content: () -> Content
     @Environment(\.usesFullScreenGrid) private var isFullScreen
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var isWide: Bool { isFullScreen && horizontalSizeClass != .compact }
+
+    private var shownColumns: [GridItem] {
+        if isWide { return [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 18, alignment: .top)] }
+        return isFullScreen ? Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 3) : columns
+    }
 
     var body: some View {
-        LazyVGrid(columns: isFullScreen ? Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 3) : columns,
-                  spacing: isFullScreen ? 16 : 12, content: content)
-            .padding(.horizontal, 16)
+        LazyVGrid(columns: shownColumns, spacing: isWide ? 24 : isFullScreen ? 16 : 12, content: content)
+            .padding(.horizontal, isWide ? CinematicMetrics.margin : 16)
     }
 }
 

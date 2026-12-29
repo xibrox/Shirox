@@ -417,6 +417,9 @@ struct FullScreenArtwork: View {
     }
 }
 
+#endif
+
+#if !os(tvOS)
 /// Behind a full-screen page: a dim blur of its artwork. It's what shows past the last title, under
 /// the tab bar and when the page is pulled beyond its end, in place of plain black.
 struct ArtworkGround: View {
@@ -441,6 +444,9 @@ struct ArtworkGround: View {
     }
 }
 
+#endif
+
+#if os(iOS)
 extension View {
     /// Artwork at the end of a page grows into the gap when the page is pulled past that end.
     /// `top` for artwork that starts at the top of the screen; `bottom` is the screen's height, for
@@ -457,6 +463,9 @@ extension View {
     }
 }
 
+#endif
+
+#if !os(tvOS)
 /// The page dims a little under a finger; shrinking a whole screen would show its edges.
 struct FullScreenPageStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -466,6 +475,9 @@ struct FullScreenPageStyle: ButtonStyle {
     }
 }
 
+#endif
+
+#if os(iOS)
 /// Where in the list this title is. A long list shows the marks around the current one.
 private struct PageMarks: View {
     let count: Int
@@ -581,6 +593,15 @@ private struct PagedScroll: ViewModifier {
             // shortcut: scrolls freely before iOS 17, wrap a UIPageViewController if that's missed.
             content
         }
+    }
+}
+#elseif os(macOS)
+/// A page over artwork leaves the window's toolbar clear.
+struct DarkBars: ViewModifier {
+    let isActive: Bool
+
+    func body(content: Content) -> some View {
+        content.toolbarBackground(isActive ? .hidden : .automatic, for: .windowToolbar)
     }
 }
 #endif

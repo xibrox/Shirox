@@ -72,6 +72,8 @@ struct SimklTitlePage: View {
         .ignoresSafeArea(edges: [.top, .leading])
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundHidden()
+        #endif
+        #if !os(tvOS)
         .modifier(DarkBars(isActive: usesFullScreen))
         #endif
         .scrollAwareNavTitle(title)
@@ -203,12 +205,12 @@ struct SimklTitlePage: View {
     #endif
 
     private var usesFullScreen: Bool {
-        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+        DetailLayoutSetting.usesNewPages(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
     }
 
     @ViewBuilder private var page: some View {
         if usesFullScreen {
-            #if os(iOS)
+            #if !os(tvOS)
             fullScreenContent
             #endif
         } else {
@@ -216,8 +218,8 @@ struct SimklTitlePage: View {
         }
     }
 
-    #if os(iOS)
-    /// The iPhone page: artwork, title and Watch on the first screen, then the episodes and
+    #if !os(tvOS)
+    /// The new design's page: artwork, title and Watch on the first screen, then the episodes and
     /// details as tabs.
     private var fullScreenContent: some View {
         let hasEpisodes = kind.hasSimklEpisodes
@@ -230,6 +232,7 @@ struct SimklTitlePage: View {
             synopsis: details?.overview ?? "",
             // Simkl's posters are too small to fill a screen; its fanart does, cropped.
             imageURL: details?.fanartURL ?? posterURL ?? "",
+            media: bookmarkMedia,
             space: Self.scrollSpace,
             onMore: hasEpisodes ? { withAnimation(.easeInOut(duration: 0.22)) { selectedTab = 1 } } : nil
         ) {
@@ -455,7 +458,7 @@ struct SimklTitlePage: View {
                                : String(localized: "detail.oldest_episodes_first_show_newest")
         let hasProgress = continueWatching.items.contains { $0.simklTitle?.simklID == simklID }
         if usesFullScreen {
-            #if os(iOS)
+            #if !os(tvOS)
             if hasProgress {
                 FullScreenOptionButton(icon: "arrow.counterclockwise", label: String(localized: "detail.reset_progress")) { confirmsReset = true }
             }
@@ -621,7 +624,7 @@ struct SimklTitlePage: View {
                     }
                     #endif
                     if usesFullScreen {
-                        #if os(iOS)
+                        #if !os(tvOS)
                         CinematicShelf(items: shown, initialIndex: shown.firstIndex { $0.ref == upNext }) { episode in
                             episodeItem(episode, style: .card)
                                 .frame(width: FullScreenMetrics.episodeCardWidth)

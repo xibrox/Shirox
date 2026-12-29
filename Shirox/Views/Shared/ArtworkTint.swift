@@ -93,18 +93,21 @@ extension View {
 private struct WatchCapsule: ViewModifier {
     let cinematic: Bool
     @Environment(\.artworkTint) private var tint
+    @Environment(\.cinematicRows) private var isOnCinematicPage
+
+    private var isWhite: Bool { cinematic || isOnCinematicPage }
 
     private var fill: AnyShapeStyle {
         if let tint { return AnyShapeStyle(tint.accent) }
-        return cinematic ? AnyShapeStyle(Color.white) : AnyShapeStyle(.ultraThinMaterial)
+        return isWhite ? AnyShapeStyle(Color.white) : AnyShapeStyle(.ultraThinMaterial)
     }
 
     func body(content: Content) -> some View {
         content
             .frame(height: tint == nil ? 46 : 50)
             .background(fill, in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(cinematic || tint != nil ? 0 : 0.15), lineWidth: 1))
-            .foregroundStyle(tint?.onAccent ?? (cinematic ? Color.black : Color.primary))
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(isWhite || tint != nil ? 0 : 0.15), lineWidth: 1))
+            .foregroundStyle(tint?.onAccent ?? (isWhite ? Color.black : Color.primary))
             .contentShape(Capsule())
     }
 }

@@ -43,7 +43,7 @@ struct NotificationsView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var usesFullScreen: Bool {
-        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+        DetailLayoutSetting.usesNewPages(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
     }
 
     // Pushed onto the Library's navigation stack rather than shown as a sheet: the half-height
@@ -66,7 +66,7 @@ struct NotificationsView: View {
                     .fullScreenState()
                     .navigationTitle("")
             } else {
-                #if os(iOS)
+                #if !os(tvOS)
                 fullScreenPage
                 #endif
             }
@@ -77,7 +77,7 @@ struct NotificationsView: View {
         .task { if vm.notifications.isEmpty { await vm.loadNotifications() } }
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     // MARK: - Full-screen layout
 
     private var fullScreenPage: some View {

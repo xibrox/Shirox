@@ -94,7 +94,7 @@ struct MangaDetailView: View {
         Group {
             if let detail = vm.detail {
                 if usesFullScreen {
-                    #if os(iOS)
+                    #if !os(tvOS)
                     fullScreenContent(detail)
                     #endif
                 } else {
@@ -113,7 +113,7 @@ struct MangaDetailView: View {
                     }
                 }
             } else if usesFullScreen {
-                #if os(iOS)
+                #if !os(tvOS)
                 FullScreenDetailSkeleton(title: item.title, imageURL: item.image)
                 #endif
             } else {
@@ -128,7 +128,8 @@ struct MangaDetailView: View {
         }
         .observeSafeAreaLeading($leadingInset)
         #if os(iOS)
-        .ignoresSafeArea(edges: [.top, .leading])
+        // The new design's wide page does this itself, and needs to know the sidebar's width to.
+        .ignoresSafeArea(edges: usesFullScreen && horizontalSizeClass == .regular ? [] : [.top, .leading])
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundHidden()
         .scrollAwareNavTitle(vm.detail?.title ?? item.title)
@@ -139,6 +140,7 @@ struct MangaDetailView: View {
         }
         #elseif os(macOS)
         .navigationTitle(vm.detail?.title ?? item.title)
+        .modifier(DarkBars(isActive: usesFullScreen))
         // The reader opens in a window of its own.
         .onChangeOf(readerContext?.id) { _ in
             guard let ctx = readerContext else { return }
@@ -314,11 +316,11 @@ struct MangaDetailView: View {
     // MARK: - Layout
 
     private var usesFullScreen: Bool {
-        DetailLayoutSetting.usesFullScreen(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
+        DetailLayoutSetting.usesNewPages(enabled: fullScreenLayout, horizontalSizeClass: horizontalSizeClass)
     }
 
-    #if os(iOS)
-    /// The iPhone page: artwork, title and Read on the first screen, then the chapters, related
+    #if !os(tvOS)
+    /// The new design's page: artwork, title and Read on the first screen, then the chapters, related
     /// manga and details as tabs.
     private func fullScreenContent(_ detail: MangaDetail) -> some View {
         let synopsis = detail.description.isEmpty ? (vm.enrichment?.plainDescription ?? "") : detail.description
