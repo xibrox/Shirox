@@ -183,6 +183,7 @@ struct MangaReaderView: View {
     @State private var isAutoScrolling = false
     @AppStorage("mangaAutoScrollSpeed") private var autoScrollSpeed = 120.0
     @AppStorage("readerLiquidGlass") private var readerLiquidGlass = true
+    /// Slim bars, the page left uncovered between them.
     @AppStorage(DetailLayoutSetting.newReaderKey) private var newReader = true
     /// The cover's colours, for the new design's controls.
     @State private var artworkTint = ArtworkTint.neutral
@@ -245,8 +246,6 @@ struct MangaReaderView: View {
     }
 
     private var mode: MangaReadingMode { MangaReadingMode(rawValue: modeRaw) ?? .vertical }
-    /// The iPhone's new design: slim bars, the page left uncovered between them.
-    private var usesNewDesign: Bool { newReader && DetailLayoutSetting.isPhone }
     private var isRTL: Bool { mode == .pagedRTL }
     /// Reversed (vertical only): the tap sides, the slider and the chapter buttons all flip.
     private var controlsReversed: Bool {
@@ -545,14 +544,14 @@ struct MangaReaderView: View {
         VStack(spacing: 0) {
             if chromeVisible {
                 Group {
-                    if usesNewDesign { slimTopBar } else { topBar }
+                    if newReader { slimTopBar } else { topBar }
                 }
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
             Spacer()
             if chromeVisible, !isLoading, loadError == nil, !strip.isEmpty {
                 Group {
-                    if usesNewDesign { slimBottomBar } else { bottomBar }
+                    if newReader { slimBottomBar } else { bottomBar }
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if isAutoScrolling, mode == .vertical {
@@ -566,7 +565,7 @@ struct MangaReaderView: View {
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(.black)
                             .frame(width: 46, height: 46)
-                            .readerGlass(Circle(), tint: usesNewDesign ? artworkTint.accent : .white, enabled: readerLiquidGlass)
+                            .readerGlass(Circle(), tint: newReader ? artworkTint.accent : .white, enabled: readerLiquidGlass)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -709,7 +708,7 @@ struct MangaReaderView: View {
         .background {
             // The cover, never seen: read for its colours.
             CachedAsyncImage(urlString: context.coverImage, onLoad: { image in
-                guard let cgImage = image.cgImage, let found = ArtworkTint(cgImage: cgImage) else { return }
+                guard let found = ArtworkTint(image: image) else { return }
                 withAnimation(.easeInOut(duration: 0.3)) { artworkTint = found }
             })
             .frame(width: 1, height: 1)
@@ -922,7 +921,7 @@ struct MangaReaderView: View {
                     .readerGlass(Capsule(), enabled: readerLiquidGlass)
             }
             .buttonStyle(.plain)
-            .padding(.bottom, chromeVisible ? (usesNewDesign && mode == .vertical ? 150 : 118) : 40)
+            .padding(.bottom, chromeVisible ? (newReader && mode == .vertical ? 150 : 118) : 40)
         }
     }
 

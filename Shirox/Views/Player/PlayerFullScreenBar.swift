@@ -26,8 +26,8 @@ struct UprightLift: ViewModifier {
     }
 }
 
-#if os(iOS)
-/// The iPhone's full-screen player controls: everything at the bottom, the picture left free.
+#if !os(tvOS)
+/// The full-screen player controls: everything at the bottom, the picture left free.
 extension PlayerBottomBar {
     func fullScreenBar(_ controls: PlayerFullScreenControls) -> some View {
         Group {
@@ -39,6 +39,7 @@ extension PlayerBottomBar {
                 Color.clear.preference(key: Skip85ButtonFramePreferenceKey.self, value: proxy.frame(in: .global))
             }
         )
+        .padding(.horizontal, PlayerTopBar.fullScreenInset)
         .padding(.bottom, bottomPadding)
     }
 
@@ -204,7 +205,7 @@ extension PlayerBottomBar {
                 word(PlayerMenuButton(menuTitle: title, label: Self.word(title), items: sourceMenuItems, onOpen: onMenuOpen))
             }
             Button(action: onFillTap) {
-                Text(isFilled ? "player.fit_picture" : "player.fill_picture")
+                Text(nextFit.title)
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(.white)
                     .fixedSize()

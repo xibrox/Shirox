@@ -308,7 +308,9 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         Task {
             var defaultFile: String?
             if let defaultURL {
-                defaultFile = await self.downloadSubtitleFile(itemID: itemID, url: defaultURL, headers: fallback,
+                // Usually one of the tracks, whose own headers go first.
+                let own = tracks.first { $0.url == defaultURL }?.headers
+                defaultFile = await self.downloadSubtitleFile(itemID: itemID, url: defaultURL, headers: own ?? fallback,
                                                               fileStem: itemID.uuidString)
                 if let defaultFile {
                     await MainActor.run {

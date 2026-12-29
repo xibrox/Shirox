@@ -28,6 +28,7 @@ struct MangaDetailView: View {
     @ObservedObject private var progress = MangaProgressManager.shared
     @State private var isSynopsisExpanded = false
     @State private var newestFirst = false
+    private var sortKey: String { "manga_\(effectiveModuleId ?? "unknown")_\(item.href)" }
     @State private var readerContext: ReaderContext?
     @State private var showMatchSheet = false
     /// The buttons the match and list-entry sheets grow out of.
@@ -203,6 +204,8 @@ struct MangaDetailView: View {
             )
             .zoomingOut(of: "match", in: sheetZoom, fromToolbar: true)
         }
+        .onAppear { newestFirst = EpisodeSortManager.shared.isReversed(for: sortKey, unset: false) }
+        .onChangeOf(newestFirst) { EpisodeSortManager.shared.setReversed($0, for: sortKey) }
         .task {
             if let aniListMedia {
                 vm.enrichment = aniListMedia
@@ -758,6 +761,7 @@ struct MangaDetailView: View {
                             selectedChapterHrefs = Set(visibleChapters.map { $0.href })
                         }
                     }
+                    .buttonStyle(.plain)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(.primary)
                     .padding(.horizontal, 12).padding(.vertical, 6)

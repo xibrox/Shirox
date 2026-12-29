@@ -702,6 +702,10 @@ private struct RootTabView: View {
                 return
             }
             #endif
+            if let manifest = ModuleManager.linkedManifest(in: url) {
+                moduleManager.linkedModule = manifest
+                return
+            }
             guard url.scheme == "shirox" else { return }
             AniListAuthManager.shared.handleCallback(url: url)
         }
@@ -772,6 +776,20 @@ private struct RootTabView: View {
         .onChange(of: quickActions.pending) { _ in routePendingQuickAction() }
         #endif
         #if !os(tvOS)
+        .sheet(isPresented: Binding(
+            get: { moduleManager.linkedModule != nil },
+            set: { if !$0 { moduleManager.linkedModule = nil } }
+        )) {
+            NavigationStack {
+                AddModuleView(openedLink: moduleManager.linkedModule) {
+                    guard let module = moduleManager.modules.first(where: { $0.id == moduleManager.lastAddedModuleID }) else { return }
+                    ToastManager.shared.show(message: String(localized: "modules.module_was_added \(module.sourceName)"), type: .success)
+                }
+            }
+            .environmentObject(moduleManager)
+            .appTint()
+            .macSheetFrame()
+        }
         .sheet(isPresented: Binding(
             get: { playerPresenter.pendingRatingContext != nil },
             set: { if !$0 { playerPresenter.pendingRatingContext = nil } }

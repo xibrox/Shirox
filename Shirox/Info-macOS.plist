@@ -39,6 +39,14 @@
 				<string>shirox</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.shirox.modules</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>sora</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>

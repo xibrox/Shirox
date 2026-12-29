@@ -401,23 +401,13 @@ enum ContinueWatchingResume {
             return
         }
         #endif
-        guard !item.streamUrl.isEmpty, let url = URL(string: item.streamUrl) else { return }
+        guard let stream = item.savedStream else { return }
         Logger.shared.log("[Subtitles] CW resume: item.subtitle=\(item.subtitle ?? "nil") item.subtitleHeaders=\(item.subtitleHeaders?.count ?? -1) item.allSubtitles=\(item.allSubtitles?.count ?? -1) item.detailHref=\(item.detailHref ?? "nil") item.moduleId=\(item.moduleId ?? "nil")", type: "Debug")
 
         // Ensure the correct module is active
         if let mid = item.moduleId, let module = ModuleManager.shared.modules.first(where: { $0.id == mid }) {
             ModuleManager.shared.selectModule(module)
         }
-
-        let stream = StreamResult(
-            title: item.streamTitle ?? item.episodeTitle ?? String(localized: "common.episode \(item.episodeNumber)"),
-            url: url,
-            headers: item.headers ?? [:],
-            subtitle: item.subtitle,
-            subtitleHeaders: item.subtitleHeaders ?? [:],
-            allSubtitles: item.allSubtitles,
-            playlistKey: item.playlistKey
-        )
 
         var context = PlayerContext(
             mediaTitle: item.mediaTitle,
@@ -559,7 +549,7 @@ enum ContinueWatchingResume {
         // this path never starts — so replaying the stored URL fails and the onStreamExpired
         // fallback silently re-extracts the ONLINE stream. Re-resolve through getStream() to
         // get a fresh, server-backed local stream and drop the online fallback entirely.
-        let isLocal = url.isFileURL || url.host == "127.0.0.1" || url.host == "localhost"
+        let isLocal = stream.url.isFileURL || stream.url.host == "127.0.0.1" || stream.url.host == "localhost"
         if isLocal, let download = DownloadManager.shared.completedDownload(
             mediaTitle: item.mediaTitle,
             episodeNumber: item.episodeNumber,

@@ -78,6 +78,12 @@ struct MacMangaReaderView: View {
     @AppStorage("mangaAutoScrollSpeed") private var autoScrollSpeed = 120.0
     @AppStorage(ReaderTapZone.enabledKey) private var tapZones = true
     @AppStorage(ReaderTapZone.reversedKey) private var tapZonesReversed = false
+    /// Slim bars, the page left uncovered between them, as on iOS.
+    @AppStorage(DetailLayoutSetting.newReaderKey) private var newReader = true
+    /// The cover's colours, for the new design's controls.
+    @State private var artworkTint = ArtworkTint.neutral
+    /// The page the pointer is at on the new design's page line; nil while it isn't dragging.
+    @State private var draggedPage: Int?
     @State private var chromeVisible = true
     /// A page the keyboard or the slider asked for; the strip scrolls to it.
     @State private var keyTarget: Int?
@@ -159,11 +165,17 @@ struct MacMangaReaderView: View {
     private var chrome: some View {
         VStack(spacing: 0) {
             if chromeVisible {
-                topBar.transition(.move(edge: .top).combined(with: .opacity))
+                Group {
+                    if newReader { slimTopBar } else { topBar }
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
             Spacer(minLength: 0)
             if chromeVisible, !isLoading, loadError == nil, !pages.isEmpty {
-                bottomBar.transition(.move(edge: .bottom).combined(with: .opacity))
+                Group {
+                    if newReader { slimBottomBar } else { bottomBar }
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if isAutoScrolling {
                 // Hidden chrome still leaves a way to stop.
                 HStack {
@@ -207,12 +219,7 @@ struct MacMangaReaderView: View {
                 PlayerMenuButton(
                     menuTitle: String(localized: "detail.chapters_menu"),
                     label: .text((chapter?.displayName ?? String(localized: "reader.chapter")) + " ▾", size: 11, weight: .medium),
-                    items: {
-                        context.chapters.indices.reversed().map { index in
-                            PlayerMenuItem(title: context.chapters[index].displayName,
-                                           isOn: index == chapterIndex) { go(to: index) }
-                        }
-                    }
+                    items: { chapterMenuItems }
                 )
                 .fixedSize()
                 .opacity(0.8)
@@ -234,10 +241,23 @@ struct MacMangaReaderView: View {
         )
     }
 
+    private var chapterMenuItems: [PlayerMenuItem] {
+        context.chapters.indices.reversed().map { index in
+            PlayerMenuItem(title: context.chapters[index].displayName, isOn: index == chapterIndex) { go(to: index) }
+        }
+    }
+
     private var settingsMenu: some View {
+        settingsButton(icon: .symbol("book", size: 13, weight: .semibold))
+            .frame(width: 30, height: 30)
+            .readerGlass(Circle(), enabled: readerLiquidGlass)
+            .help("reader.reader_settings")
+    }
+
+    private func settingsButton(icon: PlayerMenuLabel) -> PlayerMenuButton {
         PlayerMenuButton(
             menuTitle: String(localized: "reader.reader_settings"),
-            label: .symbol("book", size: 13, weight: .semibold),
+            label: icon,
             elements: {
                 var elements: [PlayerMenuElement] = [
                     .section(String(localized: "reader.reading_mode"), MangaReadingMode.allCases.map { option in
@@ -264,10 +284,147 @@ struct MacMangaReaderView: View {
                 return elements
             }
         )
-        .frame(width: 30, height: 30)
-        .readerGlass(Circle(), enabled: readerLiquidGlass)
-        .help("reader.reader_settings")
     }
+
+    // MARK: New design
+
+    private var slimTopBar: some View {
+        HStack(spacing: 12) {
+            // After the window's buttons, out of full screen.
+            if !cover.isFullScreen {
+                Color.clear.frame(width: 62, height: 1)
+            }
+            Button { MacReaderWindowManager.shared.close() } label: {
+                IconView("chevron.left")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 32, height: 32)
+                    .readerGlass(Circle(), enabled: readerLiquidGlass)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("profile.close")
+            .help("player.close_esc")
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(context.mangaTitle)
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundStyle(.white)
+                Text(chapter?.displayName ?? "")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(artworkTint.accent)
+            }
+            .lineLimit(1)
+            .shadow(color: .black.opacity(0.5), radius: 4)
+            .accessibilityElement(children: .combine)
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 4) {
+                PlayerMenuButton(menuTitle: String(localized: "detail.chapters_menu"),
+                                 label: .symbol("list.bullet", size: 14, weight: .semibold), items: { chapterMenuItems })
+                    .frame(width: 34, height: 32)
+                    .help("detail.chapters_menu")
+                settingsButton(icon: .symbol("ellipsis", size: 14, weight: .semibold))
+                    .frame(width: 34, height: 32)
+                    .help("reader.reader_settings")
+            }
+            .padding(.horizontal, 6)
+            .readerGlass(Capsule(), enabled: readerLiquidGlass)
+        }
+        .frame(minHeight: 32)
+        .padding(.horizontal, 14)
+        .padding(.top, cover.isFullScreen ? 10 : MacPlayerWindowManager.windowTopRowMidY - 16)
+        .padding(.bottom, 24)
+        .background {
+            LinearGradient(colors: [.black.opacity(0.8), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+        }
+        .background {
+            // The cover, never seen: read for its colours.
+            CachedAsyncImage(urlString: context.coverImage, onLoad: { image in
+                guard let found = ArtworkTint(image: image) else { return }
+                withAnimation(.easeInOut(duration: 0.3)) { artworkTint = found }
+            })
+            .frame(width: 1, height: 1)
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private var slimBottomBar: some View {
+        let shownPage = min(topPage, pages.count - 1)
+        return VStack(spacing: 0) {
+            if let draggedPage {
+                ReaderPageStrip(pages: pages, page: draggedPage, runsRightToLeft: sliderRunsRightToLeft,
+                                referer: referer, accent: artworkTint.accent)
+                    .padding(.bottom, 6)
+                    .transition(.opacity)
+            }
+
+            if mode == .vertical {
+                HStack(spacing: 10) {
+                    Spacer(minLength: 0)
+                    if isAutoScrolling {
+                        IconView("tortoise.fill")
+                        Slider(value: $autoScrollSpeed, in: 30...600)
+                            .tint(.white)
+                            .frame(maxWidth: 420)
+                        IconView("hare.fill")
+                    }
+                    autoScrollButton
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.8))
+            }
+
+            HStack(spacing: 6) {
+                slimChapterButton(previous: !controlsReversed)
+                if pages.count > 1 {
+                    ReaderPageLine(pages: pages, page: shownPage, runsRightToLeft: sliderRunsRightToLeft,
+                                   referer: referer, accent: artworkTint.accent, draggedPage: $draggedPage,
+                                   onPick: { scrub(to: $0) })
+                } else {
+                    Spacer()
+                }
+                slimChapterButton(previous: controlsReversed)
+            }
+
+            Text("reader.page_of \((draggedPage ?? shownPage) + 1) \(pages.count)")
+                .font(.system(size: 13, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.9))
+                .accessibilityHidden(pages.count > 1)
+        }
+        .padding(.horizontal, 28)
+        .padding(.top, 44)
+        .padding(.bottom, 16)
+        .background {
+            // Dark by the first row: in scroll mode the pages under it are often white.
+            LinearGradient(stops: [.init(color: .black.opacity(0), location: 0), .init(color: .black.opacity(0.6), location: 0.28),
+                                   .init(color: .black.opacity(0.9), location: 1)], startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+        }
+        .animation(.easeOut(duration: 0.2), value: draggedPage == nil)
+        .animation(.easeOut(duration: 0.2), value: isAutoScrolling)
+    }
+
+    private func slimChapterButton(previous: Bool) -> some View {
+        let enabled = previous ? hasPrevious : hasNext
+        return Button { go(to: chapterIndex + (previous ? -1 : 1)) } label: {
+            IconView(previous ? "backward.end.fill" : "forward.end.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .scaleEffect(x: controlsReversed ? -1 : 1, y: 1)
+                .foregroundStyle(.white.opacity(enabled ? 1 : 0.3))
+                .frame(width: 40, height: 40)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .help(previous ? String(localized: "reader.previous_chapter") : String(localized: "reader.next_chapter"))
+    }
+
+    // MARK: Old design
 
     private var bottomBar: some View {
         VStack(spacing: 8) {
@@ -353,9 +510,9 @@ struct MacMangaReaderView: View {
         Button { toggleAutoScroll() } label: {
             IconView(isAutoScrolling ? "pause.fill" : "play.fill")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(isAutoScrolling ? .black : .white)
+                .foregroundStyle(newReader ? artworkTint.onAccent : isAutoScrolling ? .black : .white)
                 .frame(width: 36, height: 36)
-                .readerGlass(Circle(), tint: isAutoScrolling ? .white : nil, enabled: readerLiquidGlass)
+                .readerGlass(Circle(), tint: newReader ? artworkTint.accent : isAutoScrolling ? .white : nil, enabled: readerLiquidGlass)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -730,7 +887,7 @@ private struct MacEnclosingScrollView: NSViewRepresentable {
 // MARK: - Page
 
 /// One page, fetched with the source's referer and any Cloudflare clearance, as iOS's are.
-private struct MacReaderPage: View {
+struct MacReaderPage: View {
     let urlString: String
     let referer: String
     let pageNumber: Int
@@ -744,7 +901,7 @@ private struct MacReaderPage: View {
     var body: some View {
         if let url = URL(string: urlString) {
             KFImage(source: KingfisherImageCache.source(for: url, cacheKey: urlString))
-                .requestModifier(modifier(for: url))
+                .requestModifier(Self.modifier(for: url, referer: referer))
                 .onSuccess { _ in failures = 0 }
                 .onFailure { _ in retryOrFail() }
                 .placeholder {
@@ -825,7 +982,7 @@ private struct MacReaderPage: View {
         NSPasteboard.general.writeObjects([image])
     }
 
-    private func modifier(for url: URL) -> AnyModifier {
+    static func modifier(for url: URL, referer: String) -> AnyModifier {
         let cookie = url.host.flatMap { CloudflareBypassManager.shared.fullCookieHeader(for: $0) }
         let userAgent = url.host.flatMap { CloudflareBypassManager.shared.bypassUserAgent(for: $0) }
         let headers = KingfisherImageCache.headers(for: url, cookieHeader: cookie, bypassUserAgent: userAgent,

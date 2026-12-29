@@ -61,6 +61,17 @@ struct ContinueWatchingItem: Identifiable, Codable, Hashable {
     /// read and the episode never loaded. Optional, so saved items still decode.
     var playlistKey: String?
 
+    /// The stream as it was playing, to resume. Built in one place: two of the three resumes left
+    /// out the subtitles' headers and tracks, so a host that checks the Referer refused them.
+    var savedStream: StreamResult? {
+        guard !streamUrl.isEmpty, let url = URL(string: streamUrl) else { return nil }
+        return StreamResult(
+            title: streamTitle ?? episodeTitle ?? String(localized: "common.episode \(episodeNumber)"),
+            url: url, headers: headers ?? [:],
+            subtitle: subtitle, subtitleHeaders: subtitleHeaders ?? [:], allSubtitles: allSubtitles,
+            playlistKey: playlistKey)
+    }
+
     /// Everything out so far is watched: the card waits for an episode that hasn't aired.
     var isCaughtUp: Bool {
         guard streamUrl.isEmpty, let availableEpisodes else { return false }

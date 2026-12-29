@@ -75,4 +75,28 @@ final class ModuleLinkErrorTests: XCTestCase {
         XCTAssertEqual(manager.modules, before)
         manager.errorMessage = nil
     }
+
+    /// The Add buttons of module libraries (modules.xdfke.me) write these.
+    func testAModuleLibrarysLinkGivesItsManifest() {
+        func manifest(_ link: String) -> String? { ModuleManager.linkedManifest(in: URL(string: link)!) }
+        XCTAssertEqual(manifest("shirox://module?url=https%3A%2F%2Fexample.com%2Fa%2520b%2Fm.json%3Fv%3D2%26x%3D1"),
+                       "https://example.com/a%20b/m.json?v=2&x=1")
+        XCTAssertEqual(manifest("sora://module?url=https%3A%2F%2Fexample.com%2Fm.json"), "https://example.com/m.json")
+        XCTAssertNil(manifest("shirox://auth#access_token=abc"), "a sign-in coming back")
+        XCTAssertNil(manifest("shirox://module"))
+        XCTAssertNil(manifest("shirox://module?url=file%3A%2F%2F%2Fetc%2Fhosts"))
+        XCTAssertNil(manifest("https://module?url=https%3A%2F%2Fexample.com%2Fm.json"))
+    }
+
+    func testAnOrderPickedIsKeptAndWinsOverTheSetting() {
+        let key = "test_\(UUID().uuidString)"
+        let manager = EpisodeSortManager.shared
+        XCTAssertFalse(manager.isReversed(for: key, unset: false))
+        XCTAssertTrue(manager.isReversed(for: key, unset: true))
+        manager.setReversed(true, for: key)
+        XCTAssertTrue(manager.isReversed(for: key, unset: false))
+        var saved = UserDefaults.standard.dictionary(forKey: "individualSortPreferences") ?? [:]
+        saved[key] = nil
+        UserDefaults.standard.set(saved, forKey: "individualSortPreferences")
+    }
 }

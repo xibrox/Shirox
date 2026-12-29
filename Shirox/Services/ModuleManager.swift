@@ -27,6 +27,8 @@ final class ModuleManager: ObservableObject {
     @Published private(set) var checking: Set<String> = []
     /// The module the last successful add installed, for the add screen to check.
     private(set) var lastAddedModuleID: String?
+    /// The module of a `sora://` or `shirox://module?url=` link opened from a web page, for the add sheet.
+    @Published var linkedModule: String?
     /// A repo link just added: the sheet listing its providers shows while this is set.
     @Published var pendingRepo: ExtensionRepo?
     private let checkResultsKey = "moduleCheckResults"
@@ -102,6 +104,18 @@ final class ModuleManager: ObservableObject {
     }
 
     // MARK: - Add Module
+
+    /// The manifest in a module library's link, `sora://module?url=https%3A%2F%2F…`, or
+    /// the same under `shirox://`. Libraries write Sora's for modules both apps run. Nil for any
+    /// other link, a sign-in coming back for one.
+    nonisolated static func linkedManifest(in link: URL) -> String? {
+        guard ["shirox", "sora"].contains(link.scheme?.lowercased()), link.host?.lowercased() == "module",
+              let value = URLComponents(url: link, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "url" })?.value,
+              let manifest = URL(string: value), ["http", "https"].contains(manifest.scheme?.lowercased()),
+              manifest.host != nil else { return nil }
+        return value
+    }
 
     func addModule(from jsonURL: URL) async {
         isLoading = true

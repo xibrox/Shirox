@@ -15,6 +15,14 @@ enum DetailLayoutSetting {
     static let fullScreenWideKey = "fullScreenLayoutWide"
     /// The player's own switch, apart from the pages'.
     static let fullScreenPlayerKey = "fullScreenPlayer"
+    /// Everywhere but on a TV, whose player is worked with a remote.
+    static var offersNewPlayer: Bool {
+        #if os(tvOS)
+        return false
+        #else
+        return true
+        #endif
+    }
     /// The manga reader's.
     static let newReaderKey = "newMangaReader"
     /// Upcoming as a calendar, on by default; off steps through this week a day at a time.
@@ -44,7 +52,6 @@ enum DetailLayoutSetting {
         #endif
     }
 
-    /// The new player and reader are an iPhone's, whichever way it's held.
     static var isPhone: Bool {
         #if os(iOS) && !targetEnvironment(macCatalyst)
         return UIDevice.current.userInterfaceIdiom == .phone

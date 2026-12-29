@@ -80,6 +80,9 @@ struct DetailView: View {
     #endif
     @State private var selectedRangeIndex = 0
     @State private var isReversed = false
+    /// By the show's link: `item.id` is a new one every time the page is made, so the order picked
+    /// was forgotten on the way to another tab.
+    private var sortKey: String { "\(effectiveModuleId ?? "unknown")_\(item.href)" }
     @AppStorage(DetailLayoutSetting.fullScreenKey) private var fullScreenLayout = true
     @State private var selectedTab = 0
     @State private var showMatchingSearch = false
@@ -566,12 +569,12 @@ struct DetailView: View {
                 })?.episodeNumber ?? 1
                 selectedRangeIndex = (currentEp - 1) / 100
             }
-            isReversed = EpisodeSortManager.shared.isReversed(for: "\(moduleId ?? "unknown")_\(item.id)")
+            isReversed = EpisodeSortManager.shared.isReversed(for: sortKey)
         }
         .task(id: vm.aniListID) { await loadWatchOrder() }
         .task(id: simklMatchTrigger) { await linkToSimklIfNeeded() }
         .onChangeOf(isReversed) { newValue in
-            EpisodeSortManager.shared.setReversed(newValue, for: "\(moduleId ?? "unknown")_\(item.id)")
+            EpisodeSortManager.shared.setReversed(newValue, for: sortKey)
         }
         .onChangeOf(vm.detail?.episodes) { _ in
             guard !autoPlayOnLoad else { return }
@@ -977,20 +980,12 @@ struct DetailView: View {
             }
             return
         }
-        guard let url = URL(string: item.streamUrl) else { return }
+        guard let stream = item.savedStream else { return }
 
         if let mid = item.moduleId, ModuleManager.shared.activeModule?.id != mid,
         let module = ModuleManager.shared.modules.first(where: { $0.id == mid }) {
             ModuleManager.shared.selectModule(module)
         }
-
-        let stream = StreamResult(
-            title: item.streamTitle ?? item.episodeTitle ?? String(localized: "common.episode \(item.episodeNumber)"),
-            url: url,
-            headers: item.headers ?? [:],
-            subtitle: item.subtitle,
-            playlistKey: item.playlistKey
-        )
 
         let href = vm.detailHref ?? item.detailHref
         let currentEpCount = vm.detail?.episodes.isEmpty == false ? vm.detail?.episodes.count : nil
@@ -1812,6 +1807,7 @@ struct DetailView: View {
                             selectableEpisodes.forEach { selectedEpisodeNumbers.insert(Int($0.number)) }
                         }
                     }
+                    .buttonStyle(.plain)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(.primary)
                     .padding(.horizontal, 12)
@@ -2240,6 +2236,7 @@ struct DetailView: View {
                             sorted.forEach { selectedEpisodeNumbers.insert($0.episodeNumber) }
                         }
                     }
+                    .buttonStyle(.plain)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(.primary)
                     .padding(.horizontal, 12)

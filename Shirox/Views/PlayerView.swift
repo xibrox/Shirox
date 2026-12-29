@@ -138,7 +138,9 @@ struct PlayerView: View {
     @State private var lockHideTask: Task<Void, Never>?
     /// Set up already; appearing again is the player coming back from Picture in Picture.
     @State private var hasAppeared = false
-    @State private var isFilled = false
+    @State private var pictureFit = PictureFit.fit
+    /// No bars around the picture.
+    private var isFilled: Bool { pictureFit != .fit }
     @State private var isScrubbing = false
     @State private var hideTask: Task<Void, Never>?
     @State private var autoAdvanceTask: Task<Void, Never>?
@@ -291,11 +293,21 @@ struct PlayerView: View {
         #endif
     }
 
-    /// The iPhone's full-screen design: every control at the bottom, in the show's colours.
-    private var usesFullScreenDesign: Bool { fullScreenPlayer && DetailLayoutSetting.isPhone }
+    /// The full-screen design: every control at the bottom, in the show's colours. The Mac's small
+    /// Picture in Picture window has room only for the usual buttons.
+    private var usesFullScreenDesign: Bool {
+        fullScreenPlayer && DetailLayoutSetting.offersNewPlayer && !macPictureInPicture
+    }
 
-    /// Held upright, the picture sits above the middle, clear of the controls.
-    private var liftsPicture: Bool { usesFullScreenDesign && !isFilled }
+    /// Held upright, the picture sits above the middle, clear of the controls. A Mac's window
+    /// has the shape its user gave it.
+    private var liftsPicture: Bool {
+        #if os(iOS)
+        usesFullScreenDesign && !isFilled
+        #else
+        false
+        #endif
+    }
 
     @State private var isSpeedBoosted = false
     /// Space is down and may become a hold; a short press is play/pause.
@@ -363,7 +375,7 @@ struct PlayerView: View {
                         artworkGround
                     }
                     VideoLayerView(player: av.player, pipTrigger: pipTrigger,
-                                   videoGravity: isFilled ? .resizeAspectFill : .resizeAspect)
+                                   videoGravity: pictureFit.gravity, subtitles: { pictureInPictureSubtitles })
                         .modifier(UprightLift(isOn: liftsPicture))
                         .ignoresSafeArea()
                         .overlay { videoLoadingOverlay }
@@ -373,7 +385,7 @@ struct PlayerView: View {
                             .ignoresSafeArea()
                             .overlay { videoLoadingOverlay }
                     } else {
-                        MPVVideoView(engine: mpv, filled: isFilled)
+                        MPVVideoView(engine: mpv, fit: pictureFit)
                             .modifier(UprightLift(isOn: liftsPicture))
                             .ignoresSafeArea()
                             .overlay { videoLoadingOverlay }
@@ -381,13 +393,13 @@ struct PlayerView: View {
                 }
                 #elseif os(tvOS)
                 if let mpv = engine as? MPVEngine {
-                    MPVVideoView(engine: mpv, filled: isFilled).ignoresSafeArea()
+                    MPVVideoView(engine: mpv, fit: pictureFit).ignoresSafeArea()
                 }
                 #else
                 if let av = engine as? AVPlayerEngine {
-                    MacVideoPlayerView(player: av.player).ignoresSafeArea()
+                    MacVideoPlayerView(player: av.player, videoGravity: pictureFit.gravity).ignoresSafeArea()
                 } else if let mpv = engine as? MPVEngine {
-                    MPVVideoView(engine: mpv, filled: isFilled).ignoresSafeArea()
+                    MPVVideoView(engine: mpv, fit: pictureFit).ignoresSafeArea()
                 }
                 #endif
             } else {
@@ -406,7 +418,7 @@ struct PlayerView: View {
             if engine != nil, !castManager.isConnected {
                 #if !os(tvOS)
                 if subtitleRoute == .assOverlay, let av = engine as? AVPlayerEngine, let assScript {
-                    PlayerAssOverlay(script: assScript, engine: av, filled: assOverlayFilled,
+                    PlayerAssOverlay(script: assScript, engine: av, fit: pictureFit,
                                      visible: subtitleSettings.enabled,
                                      delay: subtitleSettings.delaySeconds,
                                      fontScale: subtitleSettings.fontSize / 24)
@@ -705,7 +717,7 @@ struct PlayerView: View {
             // watched somewhere: Picture in Picture, AirPlay, a TV the phone mirrors to, a cast.
             if !UserDefaults.standard.bool(forKey: "playerPlayInBackground"), isPlaying,
                !castManager.isConnected, !Self.isAirPlayRouteActive, !externalDisplayConnected,
-               !PlayerPresenter.shared.isPlayerHiddenForPictureInPicture {
+               !PlayerPresenter.shared.isPlayerHiddenForPictureInPicture, !VideoLayerView.isInPictureInPicture {
                 Logger.shared.log("[Player] Left the app; pausing (Play in Background is off)", type: "Player")
                 togglePlayPause()
             }
@@ -1260,10 +1272,10 @@ struct PlayerView: View {
 
     /// The cover, never seen: read for its colours.
     @ViewBuilder private var artworkTintReader: some View {
-        #if os(iOS)
+        #if !os(tvOS)
         if usesFullScreenDesign, let cover = currentContext?.imageUrl, !cover.isEmpty {
             CachedAsyncImage(urlString: cover, onLoad: { image in
-                guard let cgImage = image.cgImage, let found = ArtworkTint(cgImage: cgImage) else { return }
+                guard let found = ArtworkTint(image: image) else { return }
                 withAnimation(.easeInOut(duration: 0.3)) { artworkTint = found }
             })
             .frame(width: 1, height: 1)
@@ -1311,7 +1323,7 @@ struct PlayerView: View {
     /// picture.
     private var controlsShade: some View {
         GeometryReader { geo in
-            let upright = usesFullScreenDesign && geo.size.width < geo.size.height && !isFilled
+            let upright = liftsPicture && geo.size.width < geo.size.height
             LinearGradient(
                 stops: [
                     .init(color: .black.opacity(upright ? 0.2 : 0.7), location: 0.0),
@@ -1339,6 +1351,11 @@ struct PlayerView: View {
         guard usesFullScreenDesign, skip85ButtonFrame != .zero,
               let window = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows.first else { return nil }
         return window.bounds.height - skip85ButtonFrame.minY
+        #elseif os(macOS)
+        // The player covers the whole window, title bar and all.
+        guard usesFullScreenDesign, skip85ButtonFrame != .zero,
+              let window = macWindow.coveredWindowNumber.flatMap({ NSApp.window(withWindowNumber: $0) }) else { return nil }
+        return window.frame.height - skip85ButtonFrame.minY
         #else
         return nil
         #endif
@@ -1461,6 +1478,21 @@ struct PlayerView: View {
         setupPlayer()
     }
 
+    /// What's drawn over AVPlayer's picture now, for Picture in Picture.
+    private var pictureInPictureSubtitles: PictureInPictureSubtitles? {
+        guard subtitleSettings.enabled else { return nil }
+        let source: PictureInPictureSubtitles.Source
+        switch subtitleRoute {
+        case .assOverlay:
+            guard let assScript else { return nil }
+            source = .ass(assScript)
+        case .cues: source = .cues(subtitleCues)
+        case .none, .mpvScript, .mpvEmbedded: return nil
+        }
+        return PictureInPictureSubtitles(source: source, delay: subtitleSettings.delaySeconds,
+                                         fontScale: subtitleSettings.fontSize / 24)
+    }
+
     private func startPictureInPicture(_ mpv: MPVEngine) {
         if !MPVPictureInPicture.shared.isActive {
             drawsCuesInVideo = true
@@ -1523,8 +1555,7 @@ struct PlayerView: View {
             isInfoShown: showVideoInfo,
             topPadding: topPad,
             isLandscape: isLandscape,
-            isFullScreenDesign: usesFullScreenDesign,
-            onMenuOpen: { overlayActive = true; hideTask?.cancel() }
+            isFullScreenDesign: usesFullScreenDesign
         )
         .macPlayerControls(airPlay: macAirPlayPlayer, isPictureInPicture: macPictureInPicture)
         .buttonStyle(PressStyle(scale: 0.94))
@@ -1577,8 +1608,8 @@ struct PlayerView: View {
                     }
                     scheduleHide()
                 },
-                onFillTap: { isFilled.toggle() },
-                isFilled: isFilled,
+                onFillTap: { pictureFit = pictureFit.next },
+                nextFit: pictureFit.next,
                 onSkip85: { skip(by: Double(skipLong)) },
                 skipLongAmount: skipLong,
                 subtitleMenu: subtitleMenu,
@@ -2743,15 +2774,6 @@ struct PlayerView: View {
                               loaded: assScript != nil ? .ass : (subtitleCues.isEmpty ? .nothing : .cues),
                               pickedExternal: subtitlePickedByUser, pickedEmbedded: pickedEmbeddedSubtitle,
                               embeddedDefault: embeddedSubtitleDefault)
-    }
-
-    /// Whether AVPlayer's picture is cropped to fill the screen — only the iOS video view can.
-    private var assOverlayFilled: Bool {
-        #if os(iOS)
-        isFilled
-        #else
-        false
-        #endif
     }
 
     @MainActor
@@ -4207,6 +4229,7 @@ import AVKit
 
 struct MacVideoPlayerView: NSViewRepresentable {
     let player: AVPlayer
+    var videoGravity: AVLayerVideoGravity = .resizeAspect
 
     func makeNSView(context: Context) -> AVPlayerView {
         let view = AVPlayerView()
@@ -4217,6 +4240,7 @@ struct MacVideoPlayerView: NSViewRepresentable {
 
     func updateNSView(_ nsView: AVPlayerView, context: Context) {
         nsView.player = player
+        nsView.videoGravity = videoGravity
     }
 }
 
@@ -4902,9 +4926,18 @@ struct VideoLayerView: UIViewRepresentable {
     let player: AVPlayer
     var pipTrigger: Int = 0
     var videoGravity: AVLayerVideoGravity = .resizeAspect
+    /// What the app draws over the picture, for Picture in Picture to have in it.
+    var subtitles: () -> PictureInPictureSubtitles? = { nil }
+
+    /// Whether AVPlayer's picture is in Picture in Picture, or on its way there.
+    @MainActor static private(set) var isInPictureInPicture = false
 
     class Coordinator: NSObject, AVPictureInPictureControllerDelegate, @unchecked Sendable {
         var pipController: AVPictureInPictureController?
+        weak var playerLayer: AVPlayerLayer?
+        var subtitles: () -> PictureInPictureSubtitles? = { nil }
+        private var subtitled: SubtitledPictureInPicture?
+        private var isRestoring = false
         var lastPipTrigger: Int = 0
         private var foregroundObserver: NSObjectProtocol?
 
@@ -4930,21 +4963,49 @@ struct VideoLayerView: UIViewRepresentable {
             }
         }
 
+        func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+            MainActor.assumeIsolated {
+                VideoLayerView.isInPictureInPicture = true
+                isRestoring = false
+            }
+        }
+
         // The player's screen goes while Picture in Picture plays, so the app can be used, and
         // comes back with it.
         func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
-            DispatchQueue.main.async { PlayerPresenter.shared.hidePlayerForPictureInPicture() }
+            DispatchQueue.main.async {
+                PlayerPresenter.shared.hidePlayerForPictureInPicture()
+                guard self.subtitled == nil, let playerLayer = self.playerLayer else { return }
+                self.subtitled = SubtitledPictureInPicture(controller: pictureInPictureController, playerLayer: playerLayer,
+                                                           subtitles: self.subtitles)
+            }
+        }
+
+        func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
+                                        failedToStartPictureInPictureWithError error: Error) {
+            MainActor.assumeIsolated { VideoLayerView.isInPictureInPicture = false }
         }
 
         func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
+            isRestoring = true
             DispatchQueue.main.async {
                 PlayerPresenter.shared.restorePlayerFromPictureInPicture(completion: completionHandler)
             }
         }
 
         func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
-            DispatchQueue.main.async { PlayerPresenter.shared.pictureInPictureDidStop() }
+            DispatchQueue.main.async {
+                VideoLayerView.isInPictureInPicture = false
+                self.subtitled?.stop()
+                self.subtitled = nil
+                // Closed over another app: it's no longer being watched.
+                if !self.isRestoring, UIApplication.shared.applicationState == .background,
+                   !UserDefaults.standard.bool(forKey: "playerPlayInBackground") {
+                    self.playerLayer?.player?.pause()
+                }
+                PlayerPresenter.shared.pictureInPictureDidStop()
+            }
         }
     }
 
@@ -4956,6 +5017,7 @@ struct VideoLayerView: UIViewRepresentable {
             let controller = AVPictureInPictureController(playerLayer: view.playerLayer)
             controller?.delegate = context.coordinator
             context.coordinator.pipController = controller
+            context.coordinator.playerLayer = view.playerLayer
         }
         return view
     }
@@ -4963,6 +5025,7 @@ struct VideoLayerView: UIViewRepresentable {
     func updateUIView(_ uiView: PlayerLayerUIView, context: Context) {
         uiView.player = player
         uiView.playerLayer.videoGravity = videoGravity
+        context.coordinator.subtitles = subtitles
         if pipTrigger > context.coordinator.lastPipTrigger {
             context.coordinator.lastPipTrigger = pipTrigger
             if context.coordinator.pipController?.isPictureInPictureActive == true {
@@ -5424,7 +5487,7 @@ private struct MPVExternalScreen: View {
     var body: some View {
         ZStack {
             Color.black
-            MPVVideoView(engine: engine, filled: false, hostsPictureInPicture: false)
+            MPVVideoView(engine: engine, hostsPictureInPicture: false)
             PlayerSubtitleOverlay(cues: cues, currentTime: clock.currentTime, showControls: false,
                                   settings: settings)
                 .allowsHitTesting(false)

@@ -963,7 +963,7 @@ struct PlayerSettingsView: View {
 
     var body: some View {
         SettingsList {
-            if DetailLayoutSetting.isPhone {
+            if DetailLayoutSetting.offersNewPlayer {
                 Section {
                     Toggle("settings.new_player_design", isOn: $fullScreenPlayer)
                         .switchTint()
@@ -1296,13 +1296,11 @@ struct ReaderSettingsView: View {
 
     var body: some View {
         SettingsList {
-            if DetailLayoutSetting.isPhone {
-                Section {
-                    Toggle("settings.new_reader_design", isOn: $newReader)
-                        .switchTint()
-                } footer: {
-                    Text("settings.new_reader_design_note")
-                }
+            Section {
+                Toggle("settings.new_reader_design", isOn: $newReader)
+                    .switchTint()
+            } footer: {
+                Text("settings.new_reader_design_note")
             }
             Section {
                 Toggle("settings.tap_sides_to_scroll_or", isOn: $tapZones)

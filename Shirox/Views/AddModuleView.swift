@@ -3,6 +3,9 @@ import SwiftUI
 /// The ways to add a module: a link, or its files. A sheet, so it's as near with a hundred modules
 /// installed as with none.
 struct AddModuleView: View {
+    /// A link opened from a web page: filled in, for the user to add. Any page can open one, so it
+    /// isn't installed unasked.
+    var openedLink: String?
     /// Something was installed. The sheet closes by itself after it.
     let onAdded: () -> Void
 
@@ -79,6 +82,7 @@ struct AddModuleView: View {
                 Button("common.cancel") { dismiss() }
             }
         }
+        .onAppear { if let openedLink, link.isEmpty { link = openedLink } }
         .onChangeOf(link) { _ in error = nil }
         #if !os(tvOS)
         .sheet(isPresented: $showsImport, onDismiss: {

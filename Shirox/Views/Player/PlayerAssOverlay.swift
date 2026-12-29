@@ -1,14 +1,58 @@
+import AVFoundation
 import QuartzCore
 import SwiftUI
 
+/// How the player's picture takes the screen. Its button goes from one to the next.
+enum PictureFit: CaseIterable {
+    /// The whole picture, with bars where the screen has another shape.
+    case fit
+    /// Covers the screen, cutting off what overhangs.
+    case fill
+    /// The whole picture pulled to the screen's shape.
+    case stretch
+
+    var next: PictureFit {
+        switch self {
+        case .fit: return .fill
+        case .fill: return .stretch
+        case .stretch: return .fit
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .fit: return String(localized: "player.fit_picture")
+        case .fill: return String(localized: "player.fill_picture")
+        case .stretch: return String(localized: "player.stretch_picture")
+        }
+    }
+
+    /// The button that changes to it.
+    var icon: String {
+        switch self {
+        case .fit: return "arrow.down.right.and.arrow.up.left"
+        case .fill: return "arrow.up.left.and.arrow.down.right"
+        case .stretch: return "arrow.left.arrow.right"
+        }
+    }
+
+    var gravity: AVLayerVideoGravity {
+        switch self {
+        case .fit: return .resizeAspect
+        case .fill: return .resizeAspectFill
+        case .stretch: return .resize
+        }
+    }
+}
+
 /// Where a picture sits in a view.
 enum VideoFrame {
-    /// The rect a picture of `videoSize` takes in `bounds`: whole (fit), or covering it and
-    /// overhanging (fill). The whole of `bounds` while the size isn't known.
-    static func rect(videoSize: CGSize, in bounds: CGRect, filled: Bool) -> CGRect {
-        guard videoSize.width > 0, videoSize.height > 0, bounds.width > 0, bounds.height > 0 else { return bounds }
+    /// The rect a picture of `videoSize` takes in `bounds`: whole (fit), covering it and
+    /// overhanging (fill), or exactly it (stretch). The whole of `bounds` while the size isn't known.
+    static func rect(videoSize: CGSize, in bounds: CGRect, fit: PictureFit) -> CGRect {
+        guard fit != .stretch, videoSize.width > 0, videoSize.height > 0, bounds.width > 0, bounds.height > 0 else { return bounds }
         let widthRatio = bounds.width / videoSize.width, heightRatio = bounds.height / videoSize.height
-        let scale = filled ? max(widthRatio, heightRatio) : min(widthRatio, heightRatio)
+        let scale = fit == .fill ? max(widthRatio, heightRatio) : min(widthRatio, heightRatio)
         let size = CGSize(width: videoSize.width * scale, height: videoSize.height * scale)
         return CGRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2,
                       width: size.width, height: size.height)
@@ -17,7 +61,7 @@ enum VideoFrame {
 
 #if os(iOS) || os(macOS)
 /// Draws an ASS script over AVPlayer's picture as it plays, lined up with the picture
-/// in Fit and Fill. It doesn't rise with the controls: signs belong where the script put them.
+/// in Fit, Fill and Stretch. It doesn't rise with the controls: signs belong where the script put them.
 /// The platform views own the display link and call `tick`.
 @MainActor
 final class AssOverlayDriver {
@@ -30,7 +74,7 @@ final class AssOverlayDriver {
     private var renderer: AssRenderer?
     private var script: String?
     private weak var engine: AVPlayerEngine?
-    private var filled = false
+    private var fit = PictureFit.fit
     private var visible = true
     private var delay = 0.0
     private var fontScale = 1.0
@@ -43,7 +87,7 @@ final class AssOverlayDriver {
         layer.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
     }
 
-    func update(script: String, engine: AVPlayerEngine, filled: Bool, visible: Bool,
+    func update(script: String, engine: AVPlayerEngine, fit: PictureFit, visible: Bool,
                 delay: Double, fontScale: Double) {
         if script != self.script {
             self.script = script
@@ -62,10 +106,10 @@ final class AssOverlayDriver {
             }
         }
         self.engine = engine
-        if filled != self.filled || visible != self.visible || fontScale != self.fontScale {
+        if fit != self.fit || visible != self.visible || fontScale != self.fontScale {
             needsRedraw = true
         }
-        self.filled = filled
+        self.fit = fit
         self.visible = visible
         self.delay = delay
         self.fontScale = fontScale
@@ -75,7 +119,7 @@ final class AssOverlayDriver {
     /// One display-link frame: draws the script at the picture's time, once the last frame's done.
     func tick(bounds: CGRect, scale: CGFloat) {
         guard visible, !rendering, let renderer, let engine, scale > 0 else { return }
-        let video = VideoFrame.rect(videoSize: engine.presentationSize, in: bounds, filled: filled)
+        let video = VideoFrame.rect(videoSize: engine.presentationSize, in: bounds, fit: fit)
         let pixels = CGSize(width: (video.width * scale).rounded(), height: (video.height * scale).rounded())
         let time = engine.currentTime + delay
         let storage = engine.presentationSize
@@ -119,7 +163,7 @@ import UIKit
 struct PlayerAssOverlay: UIViewRepresentable {
     let script: String
     let engine: AVPlayerEngine
-    var filled: Bool
+    var fit: PictureFit
     var visible: Bool
     var delay: Double
     var fontScale: Double
@@ -127,7 +171,7 @@ struct PlayerAssOverlay: UIViewRepresentable {
     func makeUIView(context: Context) -> AssOverlayView { AssOverlayView() }
 
     func updateUIView(_ view: AssOverlayView, context: Context) {
-        view.driver.update(script: script, engine: engine, filled: filled, visible: visible,
+        view.driver.update(script: script, engine: engine, fit: fit, visible: visible,
                            delay: delay, fontScale: fontScale)
     }
 
@@ -192,7 +236,7 @@ import AppKit
 struct PlayerAssOverlay: NSViewRepresentable {
     let script: String
     let engine: AVPlayerEngine
-    var filled: Bool
+    var fit: PictureFit
     var visible: Bool
     var delay: Double
     var fontScale: Double
@@ -200,7 +244,7 @@ struct PlayerAssOverlay: NSViewRepresentable {
     func makeNSView(context: Context) -> AssOverlayView { AssOverlayView() }
 
     func updateNSView(_ view: AssOverlayView, context: Context) {
-        view.driver.update(script: script, engine: engine, filled: filled, visible: visible,
+        view.driver.update(script: script, engine: engine, fit: fit, visible: visible,
                            delay: delay, fontScale: fontScale)
     }
 

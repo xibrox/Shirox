@@ -16,10 +16,8 @@ struct PlayerTopBar: View {
     var topPadding: CGFloat = 24
     var isLandscape: Bool = true
     var showDismiss: Bool = true
-    /// The full-screen design: a back button and one row of buttons, the rest in a menu. The
-    /// title is in the bottom bar.
+    /// The full-screen design: a back button and one row of buttons. The title is in the bottom bar.
     var isFullScreenDesign = false
-    var onMenuOpen: () -> Void = {}
     #if os(macOS)
     /// The native engine's player, which AirPlay can take to another screen. Nil on mpv.
     var airPlayPlayer: AVPlayer?
@@ -54,65 +52,104 @@ struct PlayerTopBar: View {
     }
 
     var body: some View {
-        #if os(iOS)
-        if isFullScreenDesign { fullScreenBar } else { titledBar }
-        #else
+        #if os(tvOS)
         titledBar
+        #else
+        if isFullScreenDesign { fullScreenBar } else { titledBar }
         #endif
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
+    /// How far in from the player's own margins the full-screen design's rows sit.
+    static var fullScreenInset: CGFloat {
+        #if os(iOS)
+        return UIDevice.current.userInterfaceIdiom == .phone ? 0 : 16
+        #else
+        return 28
+        #endif
+    }
+
+    private static let barHeight: CGFloat = compact ? 32 : 44
+    private static let barButtonWidth: CGFloat = compact ? 32 : 38
+    private static let barIconSize: CGFloat = compact ? 14 : 17
+
     private var fullScreenBar: some View {
         HStack {
+            #if os(macOS)
+            // Room for the window's own buttons.
+            if !cover.isFullScreen { Color.clear.frame(width: 60, height: 1) }
+            #endif
             Button(action: onDismiss) {
                 IconView("chevron.left")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.system(size: Self.barIconSize + 1, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
+                    .frame(width: Self.barHeight, height: Self.barHeight)
                     .mediaGlassChrome(Circle(), enabled: playerLiquidGlass, off: Color.white.opacity(0.25))
+                    .contentShape(Circle())
             }
             .accessibilityLabel("profile.close")
+            #if os(macOS)
+            .help("player.close_esc")
+            #endif
             Spacer()
             HStack(spacing: 4) {
+                #if os(iOS)
                 #if !targetEnvironment(macCatalyst)
-                CastButton().frame(width: 38, height: 44)
+                CastButton().frame(width: Self.barButtonWidth, height: Self.barHeight)
                 #endif
-                AirPlayButton().frame(width: 38, height: 44)
+                AirPlayButton().frame(width: Self.barButtonWidth, height: Self.barHeight)
+                #else
+                if let airPlayPlayer {
+                    MacAirPlayButton(player: airPlayPlayer)
+                        .frame(width: Self.barButtonWidth, height: Self.barHeight)
+                        .help("AirPlay")
+                }
+                #endif
                 if let onPiP {
                     barButton("pip.enter", action: onPiP)
                         .accessibilityLabel("app.picture_in_picture")
+                        #if os(macOS)
+                        .help("player.picture_in_picture_p")
+                        #endif
                 }
+                muteButton(iconSize: Self.barIconSize, frameSize: Self.barButtonWidth, weight: .semibold)
+                    .frame(height: Self.barHeight)
+                    #if os(macOS)
+                    .help(isMuted ? String(localized: "player.unmute_m") : String(localized: "player.mute_m"))
+                    #endif
+                #if os(iOS)
                 barButton("lock.open.fill") {
                     withAnimation(.easeInOut(duration: 0.2)) { isLocked = true }
                 }
                 .accessibilityLabel("player.lock_controls")
-                PlayerMenuButton(menuTitle: "", label: .symbol("ellipsis", size: 17, weight: .semibold),
-                                 items: moreItems, onOpen: onMenuOpen)
-                    .frame(width: 38, height: 44)
-                    .accessibilityLabel("player.more_settings")
+                #endif
+                if let onInfo {
+                    barButton(isInfoShown ? "info.circle.fill" : "info.circle", action: onInfo)
+                        .accessibilityLabel("player.video_details")
+                        #if os(macOS)
+                        .help("player.video_details_i")
+                        #endif
+                }
             }
             .padding(.horizontal, 8)
             .mediaGlassChrome(Capsule(), enabled: playerLiquidGlass, off: Color.white.opacity(0.2))
         }
+        #if os(macOS)
+        .padding(.horizontal, 20)
+        #else
+        .padding(.horizontal, Self.fullScreenInset)
+        #endif
         .padding(.top, topPadding)
     }
 
     private func barButton(_ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             IconView(icon)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: Self.barIconSize, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 38, height: 44)
+                .frame(width: Self.barButtonWidth, height: Self.barHeight)
                 .contentShape(Rectangle())
         }
-    }
-
-    private func moreItems() -> [PlayerMenuItem] {
-        var items = [PlayerMenuItem(title: String(localized: "player.mute"), isOn: isMuted) { isMuted.toggle() }]
-        if let onInfo {
-            items.append(PlayerMenuItem(title: String(localized: "player.video_details"), isOn: isInfoShown, action: onInfo))
-        }
-        return items
     }
     #endif
 
@@ -275,12 +312,12 @@ struct PlayerTopBar: View {
         #endif
     }
 
-    private func muteButton(iconSize: CGFloat, frameSize: CGFloat) -> some View {
+    private func muteButton(iconSize: CGFloat, frameSize: CGFloat, weight: Font.Weight = .medium) -> some View {
         Button {
             withAnimation(.easeInOut(duration: 0.2)) { isMuted.toggle() }
         } label: {
             IconView(isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                .font(.system(size: iconSize, weight: .medium))
+                .font(.system(size: iconSize, weight: weight))
                 .foregroundStyle(.white)
                 .frame(width: frameSize, height: frameSize)
         }

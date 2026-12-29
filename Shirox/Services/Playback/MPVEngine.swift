@@ -868,9 +868,9 @@ final class MPVEngine: PlaybackEngine {
         selectedAudioOption = id
     }
 
-    /// Fill crops the picture to the screen; fit shows all of it.
-    func setFillsScreen(_ fills: Bool) {
-        setDouble("panscan", fills ? 1 : 0)
+    func setPictureFit(_ fit: PictureFit) {
+        setDouble("panscan", fit == .fill ? 1 : 0)
+        setProperty("keepaspect", fit == .stretch ? "no" : "yes")
     }
 
     // MARK: - Subtitles

@@ -239,7 +239,8 @@ final class ScrambledStreamPlaybackTests: XCTestCase {
         let english = SubtitleTrack(title: "English", url: server.url("/subs/en.vtt"), headers: Self.moduleHeaders) // i18n-ignore: test fixture
         let spanish = SubtitleTrack(title: "Español", url: server.url("/subs/es.vtt"), headers: Self.moduleHeaders) // i18n-ignore: test fixture
         let stream = StreamResult(title: "1080p", url: masterURL, headers: Self.moduleHeaders,
-                                  subtitle: english.url.absoluteString, subtitleHeaders: Self.moduleHeaders,
+                                  // Refused with these: the track's own go first.
+                                  subtitle: english.url.absoluteString, subtitleHeaders: ["Referer": "https://other.test/"],
                                   allSubtitles: [english, spanish], playlistKey: ScrambledPlaylistTests.keyString)
         let manager = DownloadManager.shared
         let href = "test://subs/\(UUID().uuidString)"

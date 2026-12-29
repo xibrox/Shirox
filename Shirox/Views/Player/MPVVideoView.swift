@@ -7,8 +7,7 @@ import UIKit
 /// The MPV engine's picture: its Metal layer, kept the size of the view.
 struct MPVVideoView: UIViewRepresentable {
     let engine: MPVEngine
-    /// Crop to fill the screen rather than fit the whole picture.
-    var filled = false
+    var fit = PictureFit.fit
     #if os(iOS)
     /// Off on a mirrored TV: Picture in Picture belongs to the phone's player.
     var hostsPictureInPicture = true
@@ -24,7 +23,7 @@ struct MPVVideoView: UIViewRepresentable {
 
     func updateUIView(_ view: MPVLayerHostView, context: Context) {
         view.hosted = engine.layer
-        engine.setFillsScreen(filled)
+        engine.setPictureFit(fit)
     }
 }
 
@@ -86,7 +85,7 @@ import AppKit
 /// The MPV engine's picture: its Metal layer, kept the size of the view.
 struct MPVVideoView: NSViewRepresentable {
     let engine: MPVEngine
-    var filled = false
+    var fit = PictureFit.fit
 
     func makeNSView(context: Context) -> MPVLayerHostView {
         MPVLayerHostView(hosting: engine.layer)
@@ -94,7 +93,7 @@ struct MPVVideoView: NSViewRepresentable {
 
     func updateNSView(_ view: MPVLayerHostView, context: Context) {
         view.hosted = engine.layer
-        engine.setFillsScreen(filled)
+        engine.setPictureFit(fit)
     }
 }
 
@@ -166,6 +165,10 @@ final class MPVPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybac
     private(set) var isActive = false
     /// Called once, when Picture in Picture is over or didn't start.
     var onEnd: (() -> Void)?
+    /// The player's layer the picture sits in, and what holds it in the app's window while the
+    /// player's screen is put away.
+    private weak var host: CALayer?
+    private var holder: UIView?
     /// mpv is on its way back to Metal and the layer is waiting for its picture.
     private var isReturning = false
 
@@ -187,6 +190,7 @@ final class MPVPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybac
 
     /// Picture in Picture can only be made for a layer that's in a window.
     func attach(to host: CALayer) {
+        self.host = host
         if displayLayer.superlayer !== host {
             displayLayer.removeFromSuperlayer()
             host.addSublayer(displayLayer)
@@ -198,6 +202,37 @@ final class MPVPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybac
         controller.delegate = self
         controller.canStartPictureInPictureAutomaticallyFromInline = false
         self.controller = controller
+    }
+
+    /// Picture in Picture shows this layer only while it's in a window. The player's screen closes
+    /// so the app can be used, and the layer closed with it: frames still came, and the window
+    /// stood still on the last one from before. It waits behind the app's own screen instead.
+    private func holdInWindow() {
+        guard holder == nil, let window = (host?.delegate as? UIView)?.window else { return }
+        let view = UIView(frame: window.bounds)
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        window.insertSubview(view, at: 0)
+        move(to: view.layer)
+        holder = view
+    }
+
+    /// Back into the player, if there still is one.
+    private func returnToPlayer() {
+        guard let holder else { return }
+        self.holder = nil
+        if displayLayer.superlayer === holder.layer {
+            if let host { move(to: host) } else { displayLayer.removeFromSuperlayer() }
+        }
+        holder.removeFromSuperview()
+    }
+
+    private func move(to host: CALayer) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        host.addSublayer(displayLayer)
+        displayLayer.frame = host.bounds
+        CATransaction.commit()
     }
 
     func layout(in host: CALayer, bounds: CGRect) {
@@ -415,6 +450,7 @@ final class MPVPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybac
             isStarting = false
             isActive = true
             PlayerPresenter.shared.hidePlayerForPictureInPicture()
+            if PlayerPresenter.shared.isPlayerHiddenForPictureInPicture { holdInWindow() }
         }
     }
 
@@ -435,6 +471,7 @@ final class MPVPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybac
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         MainActor.assumeIsolated {
             finish()
+            returnToPlayer()
             PlayerPresenter.shared.pictureInPictureDidStop()
         }
     }
@@ -443,7 +480,10 @@ final class MPVPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybac
     nonisolated func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                                 restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
         MainActor.assumeIsolated {
-            PlayerPresenter.shared.restorePlayerFromPictureInPicture(completion: completionHandler)
+            PlayerPresenter.shared.restorePlayerFromPictureInPicture { restored in
+                if restored { MPVPictureInPicture.shared.returnToPlayer() }
+                completionHandler(restored)
+            }
         }
     }
 }

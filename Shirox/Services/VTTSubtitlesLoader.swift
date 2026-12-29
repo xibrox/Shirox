@@ -54,7 +54,11 @@ enum VTTSubtitlesLoader {
             request.setValue(value, forHTTPHeaderField: key)
         }
 
-        let (data, _) = try await URLSession.shared.decodedData(for: request)
+        let (data, response) = try await URLSession.shared.decodedData(for: request)
+        // A refusal's error page fails below as an unknown format, which hid that it was one.
+        if let status = (response as? HTTPURLResponse)?.statusCode, status >= 400 {
+            Logger.shared.log("[Subtitles] HTTP \(status) from \(url.host ?? "?")", type: "Error")
+        }
         return try parse(data)
     }
 

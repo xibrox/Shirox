@@ -18,7 +18,8 @@ struct PlayerBottomBar: View {
     var onSliderDragChange: ((Double) -> Void)?
     var onSliderDragEnd: (() -> Void)?
     var onFillTap: () -> Void = {}
-    var isFilled: Bool = false
+    /// What the picture button changes to.
+    var nextFit = PictureFit.fill
     var onSkip85: () -> Void
     var skipLongAmount: Int = 85
     /// Rows for the subtitles menu (native pull-down; its last row opens the full settings sheet).
@@ -51,7 +52,7 @@ struct PlayerBottomBar: View {
     var buttonLimit: Int?
     /// Off where the Picture in Picture window is too small for it beside the middle buttons.
     var showsSkipButton = true
-    /// The iPhone's full-screen design, which has the play buttons in this bar too.
+    /// The full-screen design, which has the play buttons in this bar too.
     var fullScreen: PlayerFullScreenControls?
     @AppStorage("playerLiquidGlass") private var playerLiquidGlass = true
 
@@ -66,7 +67,7 @@ struct PlayerBottomBar: View {
     private var isPortraitPhone: Bool { isPortrait && !isPad }
 
     var body: some View {
-        #if os(iOS)
+        #if !os(tvOS)
         if let fullScreen { fullScreenBar(fullScreen) } else { classicBar }
         #else
         classicBar
@@ -240,12 +241,16 @@ struct PlayerBottomBar: View {
             }
             if shown.contains(.fill) {
                 Button(action: onFillTap) {
-                    IconView(isFilled ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    IconView(nextFit.icon)
                         .font(.system(size: iconSize - 1, weight: .medium))
                         .foregroundStyle(.white)
                         .frame(width: buttonWidth, height: height)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(nextFit.title)
+                #if os(macOS)
+                .help(nextFit.title)
+                #endif
             }
             if shown.contains(.speed) {
                 PlayerMenuButton(

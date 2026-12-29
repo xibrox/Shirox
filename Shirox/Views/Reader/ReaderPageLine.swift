@@ -1,4 +1,4 @@
-#if os(iOS)
+#if !os(tvOS)
 import Kingfisher
 import SwiftUI
 
@@ -106,22 +106,34 @@ struct ReaderPageStrip: View {
 private struct ReaderPageThumbnail: View {
     let urlString: String
     let referer: String
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
 
     var body: some View {
         Color(white: 0.16)
             .overlay(alignment: .top) {
                 if let image {
-                    Image(uiImage: image).resizable().scaledToFill()
+                    Self.view(of: image).resizable().scaledToFill()
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .task(id: urlString) { await load() }
     }
 
+    private static func view(of image: PlatformImage) -> Image {
+        #if os(macOS)
+        Image(nsImage: image)
+        #else
+        Image(uiImage: image)
+        #endif
+    }
+
     private func load() async {
         guard let url = URL(string: urlString) else { return }
+        #if os(macOS)
+        let options: KingfisherOptionsInfo = [.requestModifier(MacReaderPage.modifier(for: url, referer: referer))]
+        #else
         let options = ReaderPageView.imageOptions(referer: referer, for: url)
+        #endif
         if let cached = ImageCache.default.retrieveImageInMemoryCache(forKey: urlString, options: options) {
             image = cached
             return
@@ -130,7 +142,7 @@ private struct ReaderPageThumbnail: View {
         try? await Task.sleep(nanoseconds: 200_000_000)
         guard !Task.isCancelled else { return }
         let source = KingfisherImageCache.source(for: url, cacheKey: urlString)
-        image = await withCheckedContinuation { (cont: CheckedContinuation<UIImage?, Never>) in
+        image = await withCheckedContinuation { (cont: CheckedContinuation<PlatformImage?, Never>) in
             KingfisherManager.shared.retrieveImage(with: source, options: options) {
                 cont.resume(returning: try? $0.get().image)
             }
@@ -138,6 +150,7 @@ private struct ReaderPageThumbnail: View {
     }
 }
 
+#if os(iOS)
 /// Every chapter, opened at the one being read.
 struct ReaderChapterList: View {
     let chapters: [MangaChapter]
@@ -183,4 +196,5 @@ struct ReaderChapterList: View {
         }
     }
 }
+#endif
 #endif

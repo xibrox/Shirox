@@ -1104,19 +1104,11 @@ struct AniListDetailView: View {
             vm.watchEpisode(item.episodeNumber)
             return
         }
-        guard let url = URL(string: item.streamUrl) else { return }
+        guard let stream = item.savedStream else { return }
 
         if let mid = item.moduleId, let module = moduleManager.modules.first(where: { $0.id == mid }) {
             moduleManager.selectModule(module)
         }
-
-        let stream = StreamResult(
-            title: item.streamTitle ?? item.episodeTitle ?? String(localized: "common.episode \(item.episodeNumber)"),
-            url: url,
-            headers: item.headers ?? [:],
-            subtitle: item.subtitle,
-            playlistKey: item.playlistKey
-        )
 
         let availableEpsCount: Int = {
             if let airing = vm.media?.nextAiringEpisode {
@@ -1549,6 +1541,7 @@ struct AniListDetailView: View {
                         selectableEpisodes.forEach { selectedEpisodeNumbers.insert($0) }
                     }
                 }
+                .buttonStyle(.plain)
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 12)

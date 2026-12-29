@@ -10,9 +10,10 @@ final class EpisodeSortManager: ObservableObject {
     
     private init() {}
     
-    func isReversed(for id: String) -> Bool {
+    /// The order picked for `id`; with none, `unset`, or the episode list's setting.
+    func isReversed(for id: String, unset: Bool? = nil) -> Bool {
         let prefs = UserDefaults.standard.dictionary(forKey: preferencesKey) as? [String: Bool] ?? [:]
-        return prefs[id] ?? defaultReverseSort
+        return prefs[id] ?? unset ?? defaultReverseSort
     }
     
     func setReversed(_ reversed: Bool, for id: String) {
