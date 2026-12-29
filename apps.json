@@ -28,6 +28,15 @@
       "versions": [
         {
           "version": "1.0.6",
+          "buildVersion": "131",
+          "date": "2026-12-29",
+          "localizedDescription": "iPad and Mac: there are two designs now. Every page can look like Home, or you can turn on Settings > General > Full-Screen Design for the design the iPhone has, made for a large screen: one title fills Home, the Library and Downloads are walls of posters, and show pages, Upcoming and profiles open on large artwork. It is off by default, and the iPhone keeps its own switch.\n\nSearch: you pick a list as in the full-screen Library, with the list's name on top, Anime, Shows and Movies under it for Simkl, and round buttons for the genres. Changing the genre or the list quickly no longer leaves the page empty.\n\nFixes: signing out or switching profiles while your progress is being sent no longer sends changes that belong to the other account. Downloads with long Japanese or Thai titles get their proper file names. Thanks to EZA2405 for both.",
+          "downloadURL": "https://github.com/xibrox/Shirox/releases/download/latest/Shirox.ipa",
+          "size": 28557313,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "1.0.6",
           "buildVersion": "130",
           "date": "2026-12-29",
           "localizedDescription": "iPad and Mac: the Library, Downloads, Upcoming, profiles, Settings and the pages of modules, manga, Simkl and Jellyfin now look like Home, with one title's artwork filling the page. Settings > General > Full-Screen Design brings the old pages back.\n\niCloud sync: in the TestFlight version, Settings > Backup & Restore can keep your progress, My Library, settings and modules the same on your devices. It is off by default. Make a backup before you turn it on. It needs an Apple signature that sideloaded copies don't have, so it isn't available there.\n\nMy Library: it opens on a list of everything, its lists and collections sit in a row under the title, and holding a title moves or removes it. Libraries and backups saved by old versions load again, and restoring a backup no longer adds titles twice.\n\nSearch: movies and shows can be searched with Simkl without signing in. AniList and MyAnimeList stand in for each other when one can't be reached.\n\nUpcoming: the last days, your list status and a country filter.\n\nFixes: streams show in Control Center again, subtitles show in Picture in Picture, your subtitle language is kept over several episodes, closing Video Details no longer closes the player, and module files can be added on sideloaded copies.",
