@@ -60,4 +60,15 @@ final class AppDirectoriesTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: base.appendingPathComponent("downloads_manifest.json"), encoding: .utf8), "new")
         XCTAssertTrue(exists(old, "downloads_manifest.json"))
     }
+
+    /// Downloads filled people's iCloud backup.
+    func testDownloadsStayOutOfTheBackupWithWhatsInThem() throws {
+        try make("Downloads", folder: true)
+        AppDirectories.keepOutOfBackup(["Downloads", "MangaDownloads"], in: old)
+        for name in ["Downloads", "MangaDownloads"] {
+            let values = try old.appendingPathComponent(name).resourceValues(forKeys: [.isExcludedFromBackupKey])
+            XCTAssertEqual(values.isExcludedFromBackup, true, name)
+        }
+        XCTAssertTrue(exists(old, "Downloads/episode.mp4"))
+    }
 }

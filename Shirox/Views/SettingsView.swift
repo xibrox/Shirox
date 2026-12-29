@@ -1952,7 +1952,9 @@ enum AppDirectories {
         moveOutOfDocumentsOnce(to: base)
         return base
         #else
-        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        keepOutOfBackup(["Downloads", "MangaDownloads"], in: base)
+        return base
         #endif
     }()
 
@@ -1969,9 +1971,24 @@ enum AppDirectories {
         return base
         #else
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+        // Copies of videos that are somewhere else already.
+        keepOutOfBackup(["LocalImports"], in: root)
         return root
         #endif
     }()
+
+    /// Leaves these folders, and all in them, out of the device's iCloud backup. Downloads filled
+    /// the 5 GB that come free, and can be fetched again: one missing after a restore offers Retry.
+    /// Not on a Mac, whose Time Machine has the room.
+    static func keepOutOfBackup(_ folders: [String], in base: URL) {
+        for name in folders {
+            var url = base.appendingPathComponent(name, isDirectory: true)
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? url.setResourceValues(values)
+        }
+    }
 
     #if os(macOS) || targetEnvironment(macCatalyst)
     /// Files earlier Mac builds left loose in `~/Library/Application Support`.
