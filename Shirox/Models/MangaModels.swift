@@ -55,6 +55,9 @@ struct ReaderContext: Identifiable {
     /// Tracking identity for this manga, if matched. Lets the reader push chapter
     /// progress without re-matching. nil ⇒ local-only read tracking.
     let match: MangaMatch?
+
+    /// Whether the chapters are text, so which reader opens.
+    @MainActor var isNovel: Bool { ModuleManager.shared.modules.first { $0.id == moduleId }?.isNovel == true }
 }
 
 /// One "Continue Reading" entry — the user's last position in a manga.
@@ -72,10 +75,18 @@ struct MangaReadingItem: Codable, Identifiable, Equatable {
     /// Position within the page (0...1) at save time; refines vertical resume.
     var pageFraction: Double
     var lastReadAt: Date
+    /// A novel has no pages: it is counted as 100 of them, one per percent read.
+    var isNovel = false
+
+    /// "Page 3 of 20", or how much of a novel's chapter has been read.
+    var positionText: String {
+        if isNovel { return (Double(pageIndex + 1) / 100).formatted(.percent.precision(.fractionLength(0))) }
+        return String(localized: "reader.page_of \(min(pageIndex + 1, max(totalPages, 1))) \(totalPages)")
+    }
 
     init(mangaTitle: String, mangaHref: String, coverImage: String, moduleId: String,
          chapterHref: String, chapterName: String, chapterNumber: Double,
-         pageIndex: Int, totalPages: Int, pageFraction: Double = 0, lastReadAt: Date) {
+         pageIndex: Int, totalPages: Int, pageFraction: Double = 0, lastReadAt: Date, isNovel: Bool = false) {
         self.mangaTitle = mangaTitle
         self.mangaHref = mangaHref
         self.coverImage = coverImage
@@ -87,14 +98,15 @@ struct MangaReadingItem: Codable, Identifiable, Equatable {
         self.totalPages = totalPages
         self.pageFraction = pageFraction
         self.lastReadAt = lastReadAt
+        self.isNovel = isNovel
     }
 
     private enum CodingKeys: String, CodingKey {
         case mangaTitle, mangaHref, coverImage, moduleId, chapterHref,
-             chapterName, chapterNumber, pageIndex, totalPages, pageFraction, lastReadAt
+             chapterName, chapterNumber, pageIndex, totalPages, pageFraction, lastReadAt, isNovel
     }
 
-    /// Decode-compat: items persisted before pageFraction existed default to 0.
+    /// Decode-compat: items persisted before pageFraction or isNovel existed get their defaults.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         mangaTitle = try c.decode(String.self, forKey: .mangaTitle)
@@ -108,5 +120,6 @@ struct MangaReadingItem: Codable, Identifiable, Equatable {
         totalPages = try c.decode(Int.self, forKey: .totalPages)
         pageFraction = try c.decodeIfPresent(Double.self, forKey: .pageFraction) ?? 0
         lastReadAt = try c.decode(Date.self, forKey: .lastReadAt)
+        isNovel = try c.decodeIfPresent(Bool.self, forKey: .isNovel) ?? false
     }
 }

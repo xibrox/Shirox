@@ -3,12 +3,12 @@ import Foundation
 import SwiftUI
 
 /// Mirror of MangaModuleResolver's preference, for the anime side: keep the active
-/// module if it's an anime (non-manga) module, else fall back to the first anime
+/// module if it's an anime module (not manga or novels), else fall back to the first anime
 /// module, else nil.
 enum AnimeModulePreference {
     static func pick(active: ModuleDefinition?, modules: [ModuleDefinition]) -> ModuleDefinition? {
-        if let active, active.isManga == false { return active }
-        return modules.first { $0.isManga == false }
+        if let active, !active.hasChapters { return active }
+        return modules.first { !$0.hasChapters }
     }
 }
 

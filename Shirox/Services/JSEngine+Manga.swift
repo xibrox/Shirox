@@ -8,6 +8,9 @@ import Foundation
 // JSON strings. callAsyncJS stringifies results with toString(), which garbles
 // objects, so every manga call routes through __shiroxCallJSON, which
 // JSON.stringifies on the JS side first.
+//
+// Novel modules are read the same way but keep the Sora contract: their functions return JSON
+// strings holding flat lists, and `extractText` gives a chapter's text as HTML.
 
 extension JSEngine {
     static let mangaBridgeJS = """
@@ -39,8 +42,8 @@ extension JSEngine {
 
     func mangaDetails(url: String) async throws -> (description: String, tags: [String]) {
         let json = try await callAsyncJS("__shiroxCallJSON", args: ["extractDetails", [url]])
-        guard let data = json.data(using: .utf8),
-              let dict = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        let object = try Self.moduleObject(json)
+        guard let dict = object as? [String: Any] ?? (object as? [[String: Any]])?.first else {
             throw JSEngineError.parseError(String(localized: "shared.could_not_parse_manga_details"))
         }
         return Self.parseMangaDetails(dict)
@@ -48,11 +51,16 @@ extension JSEngine {
 
     func mangaChapters(url: String) async throws -> [MangaChapter] {
         let json = try await callAsyncJS("__shiroxCallJSON", args: ["extractChapters", [url]])
-        guard let data = json.data(using: .utf8) else {
+        guard let object = try? Self.moduleObject(json) else {
             throw JSEngineError.parseError(String(localized: "shared.could_not_parse_manga_chapters"))
         }
-        let object = try JSONSerialization.jsonObject(with: data)
+        if let list = object as? [[String: Any]] { return Self.parseNovelChapters(list, novelHref: url) }
         return Self.parseMangaChapters(object)
+    }
+
+    /// A novel chapter's text, as the HTML the module found.
+    func novelText(url: String) async throws -> String {
+        Self.novelText(fromModule: try await callAsyncJS("extractText", args: [url]))
     }
 
     func mangaImages(url: String) async throws -> [String] {
@@ -67,6 +75,57 @@ extension JSEngine {
     }
 
     // MARK: - Pure parsers (nonisolated so tests can call them directly)
+
+    /// What a module function returned. A Sora-style one returns JSON in a string, so it comes
+    /// through `__shiroxCallJSON` encoded twice.
+    nonisolated static func moduleObject(_ json: String) throws -> Any {
+        let object = try JSONSerialization.jsonObject(with: Data(json.utf8), options: .fragmentsAllowed)
+        guard let inner = object as? String else { return object }
+        return try JSONSerialization.jsonObject(with: Data(inner.utf8), options: .fragmentsAllowed)
+    }
+
+    /// `[{href, title?, number?}]`, oldest first. Modules answer a failure with one entry that
+    /// links back to the novel itself; that isn't a chapter.
+    nonisolated static func parseNovelChapters(_ list: [[String: Any]], novelHref: String) -> [MangaChapter] {
+        var seen: Set<String> = [novelHref]
+        var found: [(href: String, title: String, number: Double?)] = []
+        for item in list {
+            guard let href = item["href"] as? String, !href.isEmpty, seen.insert(href).inserted else { continue }
+            let title = MangaDetailViewModel.decodeHTMLEntities((item["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+            let number = (item["number"] as? NSNumber)?.doubleValue ?? (item["number"] as? String).flatMap(Double.init)
+            found.append((href, title, number ?? chapterNumber(in: title)))
+        }
+        // Newest first when the numbers mostly go down; one odd number doesn't turn the list round.
+        let numbers = found.compactMap(\.number)
+        let steps = zip(numbers, numbers.dropFirst())
+        if steps.filter({ $0 > $1 }).count > steps.filter({ $0 < $1 }).count { found.reverse() }
+        return found.enumerated().map { index, item in
+            let number = item.number ?? Double(index + 1)
+            return MangaChapter(href: item.href, number: number,
+                                label: number.truncatingRemainder(dividingBy: 1) == 0 ? String(format: "%.0f", number) : String(number),
+                                title: item.title.isEmpty ? nil : item.title, group: nil, language: "")
+        }
+    }
+
+    /// The 12.5 of "Chapter 12.5: The Door".
+    nonisolated private static func chapterNumber(in title: String) -> Double? {
+        guard let match = title.range(of: #"(?i)\bch(apter|apitre|ap)?\.?\s*\d+(\.\d+)?"#, options: .regularExpression),
+              let digits = title[match].firstIndex(where: \.isNumber) else { return nil }
+        return Double(title[digits..<match.upperBound])
+    }
+
+    /// Modules give the text itself, or `{"text": …}`. One that failed says so in English in the
+    /// text's place, and one with nothing returns null, which arrives as a word.
+    nonisolated static func novelText(fromModule result: String) -> String {
+        var text = result
+        if let object = try? JSONSerialization.jsonObject(with: Data(result.utf8)) as? [String: Any],
+           let inner = object["text"] as? String {
+            text = inner
+        }
+        let plain = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return ["null", "undefined", "error extracting text"].contains(plain) ? "" : text
+    }
 
     nonisolated static func parseMangaSearchItems(_ array: [[String: Any]]) -> [SearchItem] {
         array.compactMap { item in

@@ -135,6 +135,7 @@ struct ContinueReadingCardDisplay: View {
     var isLoading = false
 
     private var progressLabel: String {
+        if item.isNovel { return "\(item.chapterName) • \(item.positionText)" }
         let page = min(item.pageIndex + 1, max(item.totalPages, 1))
         return "\(item.chapterName) • \(page)/\(item.totalPages)"
     }

@@ -196,11 +196,13 @@ final class AniListService {
     /// AniList MANGA search, used to auto-match a module-scraped manga to a
     /// tracking entry. Selects `idMal` (→ MAL tracking for free) and `chapters`
     /// (total, for Completed promotion; nil when ongoing).
-    func searchManga(keyword: String) async throws -> [AniListMedia] {
+    /// `novels` looks among novels only: a novel's title finds its manga adaptation first, whose
+    /// chapters aren't the novel's.
+    func searchManga(keyword: String, novels: Bool = false) async throws -> [AniListMedia] {
         let query = """
         query ($search: String) {
           Page(page: 1, perPage: \(DataSaver.rowLength(25))) {
-            media(search: $search, type: MANGA, sort: SEARCH_MATCH, isAdult: false) {
+            media(search: $search, type: MANGA, \(novels ? "format: NOVEL, " : "")sort: SEARCH_MATCH, isAdult: false) {
               id
               idMal
               title { romaji english native }

@@ -30,10 +30,11 @@ final class MangaDetailViewModel: ObservableObject {
             detail = MangaDetail(
                 title: item.title,
                 image: item.image,
-                description: Self.decodeHTMLEntities(info.description),
+                description: Self.plainText(info.description),
                 tags: info.tags,
                 chapters: chapters)
-            match = await MangaMatchManager.shared.match(mangaHref: item.href, title: item.title)
+            match = await MangaMatchManager.shared.match(mangaHref: item.href, title: item.title,
+                                                         isNovel: ModuleManager.shared.activeModule?.isNovel == true)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -49,6 +50,13 @@ final class MangaDetailViewModel: ObservableObject {
             return
         }
         match = await MangaMatchManager.shared.match(mangaHref: item.href, title: item.title)
+    }
+
+    /// A description without its tags: novel sites give theirs as HTML.
+    nonisolated static func plainText(_ html: String) -> String {
+        let lines = html.replacingOccurrences(of: #"(?i)</p>\s*|<br\s*/?>"#, with: "\n", options: .regularExpression)
+        return decodeHTMLEntities(lines.replacingOccurrences(of: "</?[a-zA-Z][^>]*>", with: "", options: .regularExpression))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Module descriptions come from scraped meta tags and often carry HTML

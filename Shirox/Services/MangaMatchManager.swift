@@ -47,11 +47,13 @@ import Foundation
 
     /// Returns a cached match if present; otherwise searches AniList and, for a
     /// confident (exact) match, persists it. A fuzzy fallback is returned for the
-    /// session but NOT persisted.
-    func match(mangaHref: String, title: String) async -> MangaMatch? {
+    /// session but NOT persisted. A novel takes an exact match only: few web novels are on AniList,
+    /// so the nearest title is usually another book, and reading would be saved to that one.
+    func match(mangaHref: String, title: String, isNovel: Bool = false) async -> MangaMatch? {
         if let cached = matches[mangaHref] { return cached }
-        let results = (try? await AniListService.shared.searchManga(keyword: title)) ?? []
-        guard let picked = Self.selectMatch(title: title, results: results) else { return nil }
+        let results = (try? await AniListService.shared.searchManga(keyword: title, novels: isNovel)) ?? []
+        guard let picked = Self.selectMatch(title: title, results: results),
+              picked.confident || !isNovel else { return nil }
         let match = Self.buildMatch(mangaHref: mangaHref, title: title,
                                     from: picked.media, confident: picked.confident)
         if picked.confident { saveMatch(match) }

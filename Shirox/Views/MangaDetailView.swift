@@ -24,6 +24,9 @@ struct MangaDetailView: View {
         return ModuleManager.shared.modules.first { $0.id == id }
     }
 
+    /// Text chapters: read in the novel reader, and not downloaded (downloads are pages).
+    private var isNovel: Bool { effectiveModule?.isNovel == true }
+
     @StateObject private var vm = MangaDetailViewModel()
     @ObservedObject private var progress = MangaProgressManager.shared
     @State private var isSynopsisExpanded = false
@@ -103,7 +106,7 @@ struct MangaDetailView: View {
                 }
             } else if let error = vm.errorMessage {
                 ContentUnavailableView(
-                    "detail.couldnt_load_manga",
+                    isNovel ? LocalizedStringKey("shared.failed_to_load_chapters") : LocalizedStringKey("detail.couldnt_load_manga"),
                     systemImage: "exclamationmark.triangle",
                     description: Text(error)
                 )
@@ -137,7 +140,7 @@ struct MangaDetailView: View {
         .modifier(DarkBars(isActive: usesFullScreen && (vm.detail != nil || vm.errorMessage == nil)))
         .appTint()
         .fullScreenCover(item: $readerContext) { ctx in
-            MangaReaderView(context: ctx)
+            ChapterReaderView(context: ctx)
         }
         #elseif os(macOS)
         .navigationTitle(vm.detail?.title ?? item.title)
@@ -189,7 +192,7 @@ struct MangaDetailView: View {
                     }
                 },
                 searchOverride: { keyword in
-                    let results = try await AniListService.shared.searchManga(keyword: keyword)
+                    let results = try await AniListService.shared.searchManga(keyword: keyword, novels: isNovel)
                     return results.map { m in
                         Media(
                             id: m.id, idMal: m.idMal, provider: .anilist,
@@ -711,20 +714,23 @@ struct MangaDetailView: View {
                             }
                         }
                     }
-                    Button {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                            isSelectionMode.toggle()
-                            if !isSelectionMode { selectedChapterHrefs.removeAll() }
+                    // Selecting is for downloading and deleting downloads.
+                    if !isNovel {
+                        Button {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                                isSelectionMode.toggle()
+                                if !isSelectionMode { selectedChapterHrefs.removeAll() }
+                            }
+                        } label: {
+                            IconView(isSelectionMode ? "checkmark.circle.fill" : "checkmark.circle")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(isSelectionMode ? platformBackground : .primary)
+                                .frame(width: 36, height: 36)
+                                .background(isSelectionMode ? Color.primary : Color.clear, in: Circle())
+                                .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
                         }
-                    } label: {
-                        IconView(isSelectionMode ? "checkmark.circle.fill" : "checkmark.circle")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(isSelectionMode ? platformBackground : .primary)
-                            .frame(width: 36, height: 36)
-                            .background(isSelectionMode ? Color.primary : Color.clear, in: Circle())
-                            .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
+                        .pressable()
                     }
-                    .pressable()
                     #endif
 
                     Button {
@@ -843,7 +849,7 @@ struct MangaDetailView: View {
                             isSelectionMode: chapterRowSelectionMode,
                             isSelected: selectedChapterHrefsContains(chapter.href),
                             downloadState: mangaDownloadState(for: chapter),
-                            onDownload: offlineChapters == nil ? {
+                            onDownload: offlineChapters == nil && !isNovel ? {
                                 #if !os(tvOS)
                                 mangaDownloads.download(chapter: chapter, context: downloadContext(detail))
                                 #endif

@@ -160,10 +160,10 @@ struct SettingsBackupSection: BackupSection {
         "maxConcurrentDownloads", "playerSkipLong", "playerSkipShort", "speedBoostTolerance"
     ]
 
-    static let doubleKeys = ["mangaAutoScrollSpeed", "watchedPercentage"]
+    static let doubleKeys = ["mangaAutoScrollSpeed", "novelAutoScrollSpeed", "watchedPercentage"]
 
     static let stringKeys = [
-        "librarySortOrder", "libraryStatusOrder", "mangaReadingMode",
+        "librarySortOrder", "libraryStatusOrder", "mangaReadingMode", "novelReadingMode", "novelReaderPrefs",
         "preferredQuality", "titleLanguagePriority", SyncTargets.key,
         DiscoverySource.choiceKey, DiscoverySource.kindKey, "playerHoldAction",
         AppTint.key, AppColorScheme.key, AppTab.orderKey, AppTab.hiddenKey, AppTab.launchKey,

@@ -35,6 +35,10 @@ struct ModuleDefinition: Codable, Identifiable, Equatable {
     var isLocalPlayback: Bool { supportsLocalPlayback == true }
     var isJellyfin: Bool { supportsJellyfin == true }
     var isManga: Bool { type == "mangas" || type == "manga" }
+    /// Gives a chapter's text (`extractText`) rather than its pages.
+    var isNovel: Bool { type == "novels" || type == "novel" }
+    /// Read rather than watched.
+    var hasChapters: Bool { isManga || isNovel }
 
     /// The source site's page for a title, from the `href` this module gave it — for opening in a
     /// browser. Relative paths (`/anime/1`, `anime/1`) resolve against `baseUrl`; bare ids

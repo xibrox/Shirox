@@ -2,7 +2,7 @@ import SwiftUI
 
 /// What a module is for. Shirox's own come with the app: videos on the device and Jellyfin.
 enum ModuleKind: String, CaseIterable, Identifiable {
-    case anime, manga, shirox
+    case anime, manga, novel, shirox
 
     var id: String { rawValue }
 
@@ -10,6 +10,7 @@ enum ModuleKind: String, CaseIterable, Identifiable {
         switch self {
         case .anime: return String(localized: "common.anime")
         case .manga: return String(localized: "common.manga")
+        case .novel: return String(localized: "common.novels")
         case .shirox: return "Shirox"
         }
     }
@@ -18,6 +19,7 @@ enum ModuleKind: String, CaseIterable, Identifiable {
 extension ModuleDefinition {
     var kind: ModuleKind {
         if isLocalPlayback || isJellyfin { return .shirox }
+        if isNovel { return .novel }
         return isManga ? .manga : .anime
     }
 }
@@ -31,7 +33,7 @@ struct ModuleGroup: Identifiable, Equatable {
 }
 
 enum ModuleGrouping {
-    /// The pinned modules, Shirox's own, then anime and manga, each in the list's order and in one
+    /// The pinned modules, Shirox's own, then anime, manga and novels, each in the list's order and in one
     /// group only. Groups with nothing in them are left out.
     static func groups(_ modules: [ModuleDefinition], pinned: Set<String>,
                        kind: ModuleKind? = nil, query: String = "") -> [ModuleGroup] {
@@ -41,7 +43,7 @@ enum ModuleGrouping {
         }
         let rest = shown.filter { !pinned.contains($0.id) }
         return ([ModuleGroup(kind: nil, modules: shown.filter { pinned.contains($0.id) })]
-            + [ModuleKind.shirox, .anime, .manga].map { kind in ModuleGroup(kind: kind, modules: rest.filter { $0.kind == kind }) })
+            + [ModuleKind.shirox, .anime, .manga, .novel].map { kind in ModuleGroup(kind: kind, modules: rest.filter { $0.kind == kind }) })
             .filter { !$0.modules.isEmpty }
     }
 

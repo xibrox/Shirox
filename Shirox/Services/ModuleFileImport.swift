@@ -56,6 +56,11 @@ enum ModuleFileImport {
         return manga && !video
     }
 
+    /// Novel modules list chapters as manga ones do, and give their text.
+    static func looksLikeNovel(_ script: String) -> Bool {
+        script.contains("extractChapters") && script.contains("extractText(") && !script.contains("extractImages")
+    }
+
     /// The first syntax error in a script, as JavaScriptCore reports it, or nil when it parses.
     /// Nothing is run.
     static func syntaxError(in script: String) -> String? {

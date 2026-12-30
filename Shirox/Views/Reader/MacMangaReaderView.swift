@@ -19,7 +19,8 @@ final class MacReaderWindowManager {
     private init() {}
 
     func open(_ context: ReaderContext) {
-        MacPlayerWindowManager.shared.present(AnyView(MacMangaReaderView(context: context)), kind: .reader)
+        let reader = context.isNovel ? AnyView(MacNovelReaderView(context: context)) : AnyView(MacMangaReaderView(context: context))
+        MacPlayerWindowManager.shared.present(reader, kind: .reader)
     }
 
     func close() {
@@ -831,15 +832,19 @@ private final class PageTops {
 /// Scrolls the strip on by itself, `speed` points a second, until it's stopped or reaches the
 /// end. Moves the strip's own NSScrollView, which SwiftUI's ScrollView has no way to do smoothly.
 @MainActor
-private final class MacReaderAutoScroller {
+final class MacReaderAutoScroller {
     weak var scrollView: NSScrollView?
     var speed: Double = 120
     var onReachedEnd: () -> Void = {}
     private var timer: Timer?
     private var last: CFTimeInterval = 0
+    /// Where the text should be. Slow scrolling moves it by less than a pixel a frame, which
+    /// reading the place back from the clip view would round away.
+    private var position: CGFloat = 0
 
     func start() {
         stop()
+        position = scrollView?.contentView.bounds.origin.y ?? 0
         last = CACurrentMediaTime()
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -861,7 +866,10 @@ private final class MacReaderAutoScroller {
         let clip = scrollView.contentView
         let maxY = max(0, document.frame.height - clip.bounds.height)
         // The document is flipped: y grows down the strip.
-        let y = min(clip.bounds.origin.y + CGFloat(speed * elapsed), maxY)
+        // Something else moved it (a scroll, the page slider): carry on from there.
+        if abs(position - clip.bounds.origin.y) > 2 { position = clip.bounds.origin.y }
+        let y = min(position + CGFloat(speed * elapsed), maxY)
+        position = y
         clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: y))
         scrollView.reflectScrolledClipView(clip)
         if y >= maxY {

@@ -76,7 +76,7 @@ struct SearchView: View {
     /// search and its filters stay the tracker's (requested).
     private var usingModule: Bool {
         guard let module = moduleManager.activeModule else { return false }
-        return !searchesTracker || module.isManga
+        return !searchesTracker || module.hasChapters
     }
     private var primaryProvider: ProviderType { providerManager.orderedProviders.first?.providerType ?? .anilist }
     /// What Search draws on without a module: Simkl when chosen, else the chain's first.
@@ -87,8 +87,8 @@ struct SearchView: View {
             withModuleButton(
                 mainContent
                     .fullScreenGrid(imageURL: resultImageURL)
-                    .task(id: vm.hasSearched && moduleManager.activeModule?.isManga != true ? vm.query : "") {
-                        await jellyfin.search(vm.hasSearched && moduleManager.activeModule?.isManga != true ? vm.query : "")
+                    .task(id: vm.hasSearched && moduleManager.activeModule?.hasChapters != true ? vm.query : "") {
+                        await jellyfin.search(vm.hasSearched && moduleManager.activeModule?.hasChapters != true ? vm.query : "")
                     }
                     .background(SearchActivationObserver { vm.clearResults() })
                     .navigationTitle("common.search")
@@ -187,7 +187,7 @@ struct SearchView: View {
         } else if isLocalModule {
             localEntryView
         } else if !vm.hasResults && !vm.isLoading && !vm.hasSearched {
-            if vm.query.isEmpty && moduleManager.activeModule?.isManga != true {
+            if vm.query.isEmpty && moduleManager.activeModule?.hasChapters != true {
                 // Nothing typed yet: give people somewhere to go, with any recent searches
                 // carried along at the top. Recents used to be a full-height list of their own,
                 // which meant one previous search hid browsing entirely.
@@ -416,7 +416,7 @@ struct SearchView: View {
                 } else {
                     ForEach(vm.moduleResults) { item in
                         CardLink {
-                            if moduleManager.activeModule?.isManga == true {
+                            if moduleManager.activeModule?.hasChapters == true {
                                 MangaDetailView(item: item)
                             } else {
                                 DetailView(item: item)

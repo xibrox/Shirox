@@ -43,6 +43,7 @@ enum ModuleCheck {
     nonisolated static let timeout: TimeInterval = 90
 
     static func check(_ module: ModuleDefinition) async -> ModuleCheckResult {
+        if module.isNovel { return .skipped(String(localized: "modules.novel_modules_arent_checked_yet")) }
         if module.isManga { return .skipped(String(localized: "modules.manga_modules_arent_checked_yet")) }
         if module.isLocalPlayback || module.isJellyfin { return .skipped(String(localized: "modules.not_a_streaming_site")) }
         return await withTaskGroup(of: ModuleCheckResult.self) { group in

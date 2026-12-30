@@ -50,7 +50,7 @@ struct ContinueReadingList: View {
             ContinueReadingLink(item: item, readerContext: $readerContext, detailItem: $detailItem,
                                 loadingHref: $loadingHref, hasMenuButton: !isLead) {
                 ContinueEntry(title: item.mangaTitle, detail: item.chapterName,
-                              state: String(localized: "reader.page_of \(min(item.pageIndex + 1, max(item.totalPages, 1))) \(item.totalPages)"),
+                              state: item.positionText,
                               progress: MangaProgressManager.progressFraction(pageIndex: item.pageIndex, totalPages: item.totalPages),
                               symbol: "book.fill", imageRatio: 2 / 3, isLead: isLead, isLoading: loadingHref == item.mangaHref) {
                     CachedAsyncImage(urlString: item.coverImage)
@@ -102,7 +102,7 @@ extension View {
                             moduleId: item.moduleId.isEmpty ? nil : item.moduleId)
         }
         #if os(iOS)
-        .fullScreenCover(item: readerContext) { MangaReaderView(context: $0) }
+        .fullScreenCover(item: readerContext) { ChapterReaderView(context: $0) }
         #else
         // The reader opens in a window of its own.
         .onChangeOf(readerContext.wrappedValue?.id) { _ in

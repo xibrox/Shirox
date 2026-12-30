@@ -23,6 +23,15 @@ final class ModuleGroupingTests: XCTestCase {
         XCTAssertEqual(ModuleGrouping.groups(try modules(), pinned: [], query: " c ").flatMap(\.modules).map(\.id), ["C"])
     }
 
+    func testNovelModulesAreTheirOwnKind() throws {
+        let novel = try module("N", type: "novels")
+        XCTAssertTrue(novel.isNovel && novel.hasChapters && !novel.isManga)
+        XCTAssertEqual(ModuleGrouping.groups(try modules() + [novel], pinned: []).map(\.id), ["shirox", "anime", "manga", "novel"])
+        // Not something an episode can be watched from.
+        XCTAssertNil(AnimeModulePreference.pick(active: novel, modules: [novel]))
+        XCTAssertTrue(ModuleGrouping.episodeSources([novel], pinned: []).isEmpty)
+    }
+
     func testMovingInAGroupLeavesTheOthersInPlace() throws {
         let all = try modules()
         let anime = all.filter { $0.kind == .anime }

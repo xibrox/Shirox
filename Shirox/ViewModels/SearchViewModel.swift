@@ -88,7 +88,7 @@ final class SearchViewModel: ObservableObject {
                     let bare = moduleResults.filter { $0.image.isEmpty }.map(\.title)
                     if !bare.isEmpty, !Task.isCancelled {
                         isLoading = false
-                        let manga = ModuleManager.shared.activeModule?.isManga == true
+                        let manga = ModuleManager.shared.activeModule?.hasChapters == true
                         if let covers = try? await AniListService.shared.covers(for: bare, manga: manga),
                            !Task.isCancelled {
                             moduleResults = Self.withPosters(moduleResults, covers: covers)

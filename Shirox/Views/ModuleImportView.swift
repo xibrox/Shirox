@@ -130,6 +130,7 @@ struct ModuleImportView: View {
                 Picker("settings.type", selection: $kind) {
                     Text("common.anime").tag("anime")
                     Text("common.manga").tag("manga")
+                    Text("common.novels").tag("novels")
                 }
                 TextField("modules.language_e_g_english", text: $language)
                 urlField(String(localized: "modules.website"), text: $baseUrl)
@@ -252,7 +253,11 @@ struct ModuleImportView: View {
             script = text
             scriptName = url.lastPathComponent
             if name.isEmpty { name = (url.lastPathComponent as NSString).deletingPathExtension }
-            if ModuleFileImport.looksLikeManga(text) { self.kind = "manga" }
+            if ModuleFileImport.looksLikeNovel(text) {
+                self.kind = "novels"
+            } else if ModuleFileImport.looksLikeManga(text) {
+                self.kind = "manga"
+            }
             asyncJS = text.contains("async ")
         case .manifest:
             do {
@@ -280,7 +285,7 @@ struct ModuleImportView: View {
         authorIcon = module.author?.icon ?? ""
         iconURL = module.iconUrl ?? ""
         if let data = module.iconData.flatMap({ Data(base64Encoded: $0) }) { iconData = data }
-        kind = module.isManga ? "manga" : "anime"
+        kind = module.isNovel ? "novels" : module.isManga ? "manga" : "anime"
         language = module.language ?? ""
         baseUrl = module.baseUrl ?? ""
         searchBaseUrl = module.searchBaseUrl ?? ""

@@ -230,6 +230,11 @@ struct ModuleListView: View {
 
     // MARK: - Groups
 
+    /// Novels only once there are some: most people have none, and the picker is narrow.
+    private var shownKinds: [ModuleKind] {
+        ModuleKind.allCases.filter { kind in kind != .novel || moduleManager.modules.contains { $0.kind == .novel } }
+    }
+
     /// One kind at a time, and a name to look for once the list is long.
     @ViewBuilder private var filterSection: some View {
         if !moduleManager.modules.isEmpty {
@@ -237,7 +242,7 @@ struct ModuleListView: View {
                 VStack(spacing: 12) {
                     Picker("common.modules", selection: $kind.animation(.easeInOut(duration: 0.2))) {
                         Text("common.all").tag(ModuleKind?.none)
-                        ForEach(ModuleKind.allCases) { Text($0.title).tag(Optional($0)) }
+                        ForEach(shownKinds) { Text($0.title).tag(Optional($0)) }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
@@ -265,7 +270,7 @@ struct ModuleListView: View {
         if kind == nil || kind == .shirox {
             shiroxSection(groups.first { $0.kind == .shirox })
         }
-        ForEach(groups.filter { $0.kind == .anime || $0.kind == .manga }) { group in
+        ForEach(groups.filter { $0.kind != nil && $0.kind != .shirox }) { group in
             section(group, title: group.kind?.title ?? "")
         }
         if kind != .shirox, moduleManager.modules.allSatisfy({ $0.kind == .shirox }) {

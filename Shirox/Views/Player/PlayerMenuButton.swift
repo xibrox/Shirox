@@ -230,6 +230,8 @@ struct PlayerMenuButton: NSViewRepresentable {
     /// Rebuilt on every open so checkmarks reflect current state.
     let elements: () -> [PlayerMenuElement]
     var onOpen: () -> Void = {}
+    /// White, over video and manga; a novel's page may be light.
+    var tint: NSColor = .white
 
     init(menuTitle: String, label: PlayerMenuLabel, items: @escaping () -> [PlayerMenuItem],
          onOpen: @escaping () -> Void = {}) {
@@ -245,6 +247,12 @@ struct PlayerMenuButton: NSViewRepresentable {
         self.onOpen = onOpen
     }
 
+    func tinted(_ color: NSColor) -> PlayerMenuButton {
+        var button = self
+        button.tint = color
+        return button
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator(elements: elements, onOpen: onOpen) }
 
     func makeNSView(context: Context) -> NSButton {
@@ -252,7 +260,6 @@ struct PlayerMenuButton: NSViewRepresentable {
         button.isBordered = false
         button.bezelStyle = .regularSquare
         button.imagePosition = .imageOnly
-        button.contentTintColor = .white
         button.setAccessibilityLabel(menuTitle)
         button.toolTip = menuTitle
         button.setContentHuggingPriority(.required, for: .horizontal)
@@ -264,6 +271,7 @@ struct PlayerMenuButton: NSViewRepresentable {
     func updateNSView(_ button: NSButton, context: Context) {
         context.coordinator.elements = elements
         context.coordinator.onOpen = onOpen
+        button.contentTintColor = tint
         context.coordinator.apply(label, to: button)
     }
 

@@ -436,7 +436,7 @@ struct AniListDetailView: View {
         }
         .task {
             #if !os(tvOS)
-            if moduleManager.activeModule?.isManga == true,
+            if moduleManager.activeModule?.hasChapters == true,
                let anime = AnimeModulePreference.pick(active: moduleManager.activeModule, modules: moduleManager.modules) {
                 _ = await moduleManager.selectAndAwaitReady(anime)
             }
