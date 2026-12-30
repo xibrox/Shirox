@@ -60,6 +60,18 @@ final class FullScreenHomeTests: XCTestCase {
         XCTAssertEqual(Wall.leadHeight(count: 40, width: 1_008, gap: 2, fillHeight: 1_000, columns: 5), 1_008 * 0.45, accuracy: 0.001)
     }
 
+    /// A Pro Max on its side counts as wide. The pages under a landscape player turned into the old
+    /// design for it, and the open show's page closed (reported).
+    @MainActor
+    func testAnIPhoneOnItsSideKeepsItsDesign() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        for size in [UserInterfaceSizeClass.compact, .regular] {
+            XCTAssertTrue(DetailLayoutSetting.usesFullScreen(enabled: true, wide: false, horizontalSizeClass: size))
+            XCTAssertTrue(DetailLayoutSetting.usesNewPages(enabled: true, horizontalSizeClass: size))
+            XCTAssertFalse(DetailLayoutSetting.usesFullScreen(enabled: false, wide: true, horizontalSizeClass: size))
+        }
+    }
+
     func testOnlyTheNextListSlidesIn() {
         let ids = ["watching", "trending", "season"]
         XCTAssertTrue(ids.areBeside("season", "trending"))

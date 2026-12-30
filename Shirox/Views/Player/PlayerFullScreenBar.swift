@@ -80,6 +80,9 @@ extension PlayerBottomBar {
         if let onTitle = controls.onTitle {
             Button(action: onTitle) { title(size: size, tint: controls.tint).contentShape(Rectangle()) }
                 .accessibilityHint("player.video_details")
+                #if os(macOS)
+                .help("player.video_details_i")
+                #endif
         } else {
             title(size: size, tint: controls.tint)
         }

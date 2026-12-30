@@ -130,7 +130,7 @@ struct MangaDetailView: View {
         .observeSafeAreaLeading($leadingInset)
         #if os(iOS)
         // The new design's wide page does this itself, and needs to know the sidebar's width to.
-        .ignoresSafeArea(edges: usesFullScreen && horizontalSizeClass == .regular ? [] : [.top, .leading])
+        .ignoresSafeArea(edges: DetailLayoutSetting.usesCinematic(enabled: usesFullScreen, horizontalSizeClass: horizontalSizeClass) ? [] : [.top, .leading])
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundHidden()
         .scrollAwareNavTitle(vm.detail?.title ?? item.title)

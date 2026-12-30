@@ -1552,7 +1552,6 @@ struct PlayerView: View {
                 #endif
             },
             onInfo: castManager.isConnected ? nil : toggleVideoInfo,
-            isInfoShown: showVideoInfo,
             topPadding: topPad,
             isLandscape: isLandscape,
             isFullScreenDesign: usesFullScreenDesign

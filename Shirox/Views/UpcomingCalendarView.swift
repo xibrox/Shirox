@@ -492,7 +492,7 @@ struct UpcomingCalendarView: View {
                     // A Mac shows the navigation title already, at the toolbar's leading edge.
                     #if os(iOS)
                     // An iPad's tab bar is in its place, which pushed it down onto the artwork.
-                    if !(usesFullScreen && horizontalSizeClass == .regular) {
+                    if !DetailLayoutSetting.usesCinematic(enabled: usesFullScreen, horizontalSizeClass: horizontalSizeClass) {
                         Text("shared.upcoming").font(.headline)
                             .foregroundStyle(usesFullScreen ? Color.white : .primary)
                     }

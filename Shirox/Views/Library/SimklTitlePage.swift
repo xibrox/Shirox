@@ -69,7 +69,7 @@ struct SimklTitlePage: View {
         page
         .observeSafeAreaLeading($leadingInset)
         #if os(iOS)
-        .ignoresSafeArea(edges: usesFullScreen && horizontalSizeClass == .regular ? [] : [.top, .leading])
+        .ignoresSafeArea(edges: DetailLayoutSetting.usesCinematic(enabled: usesFullScreen, horizontalSizeClass: horizontalSizeClass) ? [] : [.top, .leading])
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundHidden()
         #endif

@@ -12,7 +12,6 @@ struct PlayerTopBar: View {
     var onPiP: (() -> Void)?
     /// Opens or closes the Video Details panel, by pressing the title; nil when there's none.
     var onInfo: (() -> Void)?
-    var isInfoShown = false
     var topPadding: CGFloat = 24
     var isLandscape: Bool = true
     var showDismiss: Bool = true
@@ -123,13 +122,6 @@ struct PlayerTopBar: View {
                 }
                 .accessibilityLabel("player.lock_controls")
                 #endif
-                if let onInfo {
-                    barButton(isInfoShown ? "info.circle.fill" : "info.circle", action: onInfo)
-                        .accessibilityLabel("player.video_details")
-                        #if os(macOS)
-                        .help("player.video_details_i")
-                        #endif
-                }
             }
             .padding(.horizontal, 8)
             .mediaGlassChrome(Capsule(), enabled: playerLiquidGlass, off: Color.white.opacity(0.2))
@@ -156,7 +148,7 @@ struct PlayerTopBar: View {
     private var titledBar: some View {
         // The title takes the room between the dismiss button and the right capsule and is
         // centred in it. Centred on the screen instead, it had to clear the wider side on both
-        // sides, and the landscape capsule (info, Cast, AirPlay, PiP, mute, lock) left it little.
+        // sides, and the landscape capsule (Cast, AirPlay, PiP, mute, lock) left it little.
         HStack(alignment: .top, spacing: isPad ? 16 : 10) {
             // Dismiss button (left). On a Mac it follows the window's own buttons, which
             // close the window rather than the player covering it.

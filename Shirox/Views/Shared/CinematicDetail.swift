@@ -68,9 +68,11 @@ enum DetailLayoutSetting {
 
     /// The full-screen layout, one title's artwork filling the page. `enabled` is the iPhone's switch,
     /// which an iPad app in a split as narrow as one goes by too; `wide` that of an iPad and a Mac.
+    /// An iPhone is one at any width: a Plus or a Pro Max on its side counts as wide, and the pages
+    /// under a landscape player turned into the old ones, which also closed the open show's page.
     static func usesFullScreen(enabled: Bool, wide: Bool, horizontalSizeClass: UserInterfaceSizeClass?) -> Bool {
         #if os(iOS) && !targetEnvironment(macCatalyst)
-        if enabled, horizontalSizeClass == .compact { return true }
+        if enabled, isPhone || horizontalSizeClass == .compact { return true }
         #endif
         return usesCinematic(enabled: wide, horizontalSizeClass: horizontalSizeClass)
     }

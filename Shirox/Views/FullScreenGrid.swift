@@ -78,7 +78,7 @@ struct CardGrid<Content: View>: View {
     @Environment(\.usesFullScreenGrid) private var isFullScreen
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
-    private var isWide: Bool { isFullScreen && horizontalSizeClass != .compact }
+    private var isWide: Bool { DetailLayoutSetting.usesCinematic(enabled: isFullScreen, horizontalSizeClass: horizontalSizeClass) }
 
     private var shownColumns: [GridItem] {
         if isWide { return [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 18, alignment: .top)] }
@@ -97,7 +97,8 @@ private struct CardGridMargin: ViewModifier {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     func body(content: Content) -> some View {
-        content.padding(.horizontal, isFullScreen && horizontalSizeClass != .compact ? CinematicMetrics.margin : 16)
+        content.padding(.horizontal, DetailLayoutSetting.usesCinematic(enabled: isFullScreen, horizontalSizeClass: horizontalSizeClass)
+            ? CinematicMetrics.margin : 16)
     }
 }
 

@@ -223,7 +223,7 @@ struct AniListDetailView: View {
         AnyView(navBase
         #if os(iOS)
         // The full-screen page needs to know how wide the sidebar is.
-        .ignoresSafeArea(edges: usesFullScreen && horizontalSizeClass == .regular ? [] : [.top, .leading])
+        .ignoresSafeArea(edges: DetailLayoutSetting.usesCinematic(enabled: usesFullScreen, horizontalSizeClass: horizontalSizeClass) ? [] : [.top, .leading])
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackgroundHidden()
         #endif
