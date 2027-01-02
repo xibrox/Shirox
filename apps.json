@@ -32,7 +32,7 @@
           "date": "2027-01-02",
           "localizedDescription": "Playing: the play button on Home starts watching, or goes on where you stopped. The play buttons in Library and Continue Watching didn't react when the page beside them had a picture; they do now. The player has a volume slider next to the mute button: on iPhone it shows in landscape.\n\nModules: Automatic Matching in Settings > Modules looks through the modules you pick, in your order, and plays the first stream of a show with the same name. If a show was matched wrongly, choose Forget Module Match in the compass menu on its page. Downloads follow your default module and auto-pick settings.\n\nCasting: closing the app stops the cast, the next episode is offered near the end, and episodes are marked as watched.\n\nFixes: videos from sibnet load. Seasons listed together each have their own title, picture and progress. Shows marked Completed show all their episodes as watched.",
           "downloadURL": "https://github.com/xibrox/Shirox/releases/download/latest/Shirox.ipa",
-          "size": 28838458,
+          "size": 28864397,
           "minOSVersion": "15.0"
         },
         {
