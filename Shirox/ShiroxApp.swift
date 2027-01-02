@@ -44,13 +44,15 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
     func applicationWillTerminate(_ application: UIApplication) {
         #if !targetEnvironment(macCatalyst) || os(macOS) && canImport(GoogleCast)
-        let bgTask = application.beginBackgroundTask { }
-        Task { @MainActor in
+        // Right here, not in a task: the app is gone before one gets its turn on the main thread,
+        // and the TV played on (reported). The Cast SDK sends from the main run loop, so that has
+        // to keep running for the message to leave.
+        let wasCasting = MainActor.assumeIsolated {
+            guard CastManager.shared.isConnected else { return false }
             CastManager.shared.stopCasting()
-            application.endBackgroundTask(bgTask)
+            return true
         }
-        // Small sleep to give the network request a chance to fire before the process is killed
-        Thread.sleep(forTimeInterval: 0.5)
+        if wasCasting { RunLoop.main.run(until: Date().addingTimeInterval(1)) }
         #endif
     }
 

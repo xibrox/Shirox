@@ -544,6 +544,9 @@ final class CastManager: NSObject, ObservableObject {
     private var progressTimer: Timer?
     /// The media currently on (or intended for) the receiver.
     private var pendingRequest: CastMediaRequest?
+    /// The media the last load took off the receiver. It reports that one a moment longer, and its
+    /// near-the-end position would mark the episode just started as watched.
+    private var replacedURL: URL?
     #if canImport(GoogleCast)
     /// The client we registered on, so the listener can be removed again. Registering
     /// without ever removing used to stack a fresh listener per session — by the third
@@ -673,6 +676,7 @@ final class CastManager: NSObject, ObservableObject {
             CastProxyServer.shared.stop()
             #endif
             pendingRequest = nil
+            replacedURL = nil
             isPlaying = false
             currentPosition = 0
             duration = 0
@@ -709,6 +713,8 @@ final class CastManager: NSObject, ObservableObject {
             stopProgressTimer()
             return
         }
+
+        if let replacedURL, status.mediaInformation?.contentURL == replacedURL { return }
 
         // A receiver that hit an error goes idle with `.error`. Nothing looked at this, so a
         // failed stream presented as an ordinary pause that no button could undo.
@@ -820,7 +826,10 @@ final class CastManager: NSObject, ObservableObject {
     func castMedia(url: URL, title: String, posterUrl: String?, subtitleURL: URL? = nil, startTime: Double = 0) {
         let request = CastMediaRequest(url: url, title: title, posterUrl: posterUrl,
                                        subtitleURL: subtitleURL, startTime: startTime)
+        if let playing = pendingRequest?.url { replacedURL = playing == url ? nil : playing }
         pendingRequest = request
+        // Its own length is published when the receiver knows it, even when it's the same as the last one's.
+        duration = 0
         load(request)
     }
 

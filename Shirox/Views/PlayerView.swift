@@ -658,6 +658,8 @@ struct PlayerView: View {
             if castManager.isConnected && !isScrubbing {
                 currentTime = pos
                 saveProgressIfDue()
+                // The parked local player's clock can't say when the episode counts as watched.
+                actOnWatchedShare()
                 // The periodic time observer that normally refreshes Now Playing is driven by
                 // the LOCAL player's timeline, which is parked during a cast — so the receiver's
                 // position is the only thing that can move Control Center's scrubber.
@@ -1546,6 +1548,7 @@ struct PlayerView: View {
             onDismiss: castManager.isConnected ? exitCastMode : handleDismiss,
             isLocked: $isLocked,
             isMuted: $isMuted,
+            volume: volumeSliderValue,
             // MPV's Picture in Picture goes through its software renderer.
             onPiP: {
                 #if os(macOS)
@@ -1562,6 +1565,11 @@ struct PlayerView: View {
         )
         .macPlayerControls(airPlay: macAirPlayPlayer, isPictureInPicture: macPictureInPicture)
         .buttonStyle(PressStyle(scale: 0.94))
+    }
+
+    /// No slider while casting, when the side buttons set the TV's volume, nor in the Mac's small window.
+    private var volumeSliderValue: Binding<Float>? {
+        castManager.isConnected || macPictureInPicture ? nil : $volume
     }
 
     #if os(macOS)
@@ -1959,6 +1967,7 @@ struct PlayerView: View {
             totalEpisodes: ctx.totalEpisodes,
             availableEpisodes: nil,
             detailHref: ctx.detailHref,
+            episodeHref: ctx.episodeHref,
             isAiring: ctx.isAiring
         )
         Task {
@@ -2433,6 +2442,11 @@ struct PlayerView: View {
         pausedForInactive = false
         switch PlaybackRouting.target(isCasting: castManager.isConnected, hasLocalPlayer: engine != nil) {
         case .cast:
+            // While the TV is being reconnected a command goes nowhere; the button stays as the TV is.
+            guard castManager.outcome.acceptsCommands else {
+                setControlsVisible(true)
+                return
+            }
             switch intent {
             case .pause: castManager.pause()
             case .play:  castManager.play()
@@ -2930,21 +2944,7 @@ struct PlayerView: View {
                 bufferProgress = min(engine.bufferedUntil / duration, 1)
             }
             saveProgressIfDue()
-            if duration > 0 {
-                let progress = currentTime / duration
-                if progress >= watchedPercentage / 100.0 && !didTrackEpisode {
-                    didTrackEpisode = true
-                    trackAniListProgress()
-                }
-                if PlayerNextEpisodePrefetch.shouldStart(
-                        progress: progress,
-                        threshold: watchedPercentage / 100.0,
-                        hasLoader: onWatchNext != nil,
-                        alreadyStarted: didPrefetchNext) {
-                    didPrefetchNext = true
-                    startPrefetchNext()
-                }
-            }
+            actOnWatchedShare()
             if let resumeFrom = currentContext?.resumeFrom, !didSeekToResume, duration > 0 {
                 didSeekToResume = true
                 pendingResumeTarget = resumeFrom
@@ -3622,6 +3622,25 @@ struct PlayerView: View {
             } else {
                 nudgePlayer()
             }
+        }
+    }
+
+    /// Past the watched percentage: marks the episode on the trackers, and gets the next one ready.
+    /// From the local player's clock or the TV's, whichever is playing.
+    private func actOnWatchedShare() {
+        guard duration > 0 else { return }
+        let progress = currentTime / duration
+        if progress >= watchedPercentage / 100.0 && !didTrackEpisode {
+            didTrackEpisode = true
+            trackAniListProgress()
+        }
+        if PlayerNextEpisodePrefetch.shouldStart(
+                progress: progress,
+                threshold: watchedPercentage / 100.0,
+                hasLoader: onWatchNext != nil,
+                alreadyStarted: didPrefetchNext) {
+            didPrefetchNext = true
+            startPrefetchNext()
         }
     }
 

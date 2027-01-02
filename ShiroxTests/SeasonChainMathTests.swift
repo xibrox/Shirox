@@ -37,6 +37,23 @@ final class SeasonChainMathTests: XCTestCase {
         XCTAssertEqual(m?.relativeEpisode, 12)
     }
 
+    /// A page that lists every season in one list and counts from 1 again in each.
+    func testRunOfAListWithEverySeason() {
+        func entry(_ run: Int, _ number: Int, lengths: [Int] = [24, 1, 11, 22, 36], anchor: Int = 105333) -> SeasonMapping? {
+            SeasonChainMath.entry(run: run, number: number, runLengths: lengths, anchorAniListID: anchor,
+                                  siblings: drStoneChain())
+        }
+        XCTAssertEqual(entry(0, 5)?.aniListID, 105333)
+        XCTAssertNil(entry(1, 1), "a special between the seasons is no season")
+        XCTAssertEqual(entry(2, 5)?.aniListID, 113936, "Stone Wars")
+        XCTAssertEqual(entry(2, 5)?.relativeEpisode, 5)
+        XCTAssertEqual(entry(3, 13)?.aniListID, 162670, "New World II")
+        XCTAssertEqual(entry(3, 13)?.relativeEpisode, 2)
+        XCTAssertEqual(entry(4, 25)?.aniListID, 199221, "Science Future III")
+        XCTAssertNil(entry(0, 5, lengths: [24]), "one run is no list of seasons")
+        XCTAssertNil(entry(2, 5, anchor: 113936), "the list starts with the first season")
+    }
+
     /// Continuous module matched to the franchise root (S1, start 0): a cross-season number
     /// still flows forward to the right later season. ep 30 → Stone Wars ep 6.
     func testContinuousFromRootMapsForward() {

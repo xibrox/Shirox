@@ -1413,8 +1413,36 @@ struct ModulesSettingsView: View {
     @AppStorage("useDefaultExtension") private var useDefaultExtension = false
     @AppStorage("autoPickLastSearchResult") private var autoPickLastSearchResult = false
     @AppStorage("autoPickLastStream") private var autoPickLastStream = false
+    @AppStorage(ModuleAutoMatch.enabledKey) private var autoMatch = false
+    /// The modules Automatic Matching tries, in order.
+    @State private var matchOrder: [ModuleDefinition] = []
     @EnvironmentObject private var moduleManager: ModuleManager
     @ObservedObject private var providerManager = ProviderManager.shared
+
+    private func loadOrder() {
+        matchOrder = ModuleAutoMatch.modules(from: moduleManager.episodeSources, enabled: true)
+    }
+
+    /// A module with its place in the order, or an empty circle when it isn't tried.
+    private func matchRow(_ module: ModuleDefinition, place: Int?) -> some View {
+        HStack(spacing: 12) {
+            CachedAsyncImage(urlString: module.iconUrl ?? "", base64String: module.iconData)
+                .frame(width: 28, height: 28)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            Text(module.sourceName)
+            Spacer()
+            if let place {
+                Text(verbatim: "\(place)")
+                    .font(.subheadline.weight(.bold))
+                    .monospacedDigit()
+            } else {
+                IconView("plus.circle").foregroundStyle(.secondary)
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(place != nil ? .isSelected : [])
+    }
 
     var body: some View {
         SettingsList {
@@ -1467,6 +1495,34 @@ struct ModulesSettingsView: View {
             } footer: {
                 Text("settings.auto_pick_choices_reuse_your")
             }
+
+            Section {
+                Toggle("settings.automatic_matching", isOn: $autoMatch)
+                    .switchTint()
+                if autoMatch {
+                    ForEach(Array(matchOrder.enumerated()), id: \.element.id) { index, module in
+                        Button { ModuleAutoMatch.order.removeAll { $0 == module.id }; loadOrder() } label: {
+                            matchRow(module, place: index + 1)
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                    .onMove { from, to in
+                        var ids = matchOrder.map(\.id)
+                        ids.move(fromOffsets: from, toOffset: to)
+                        ModuleAutoMatch.order = ids
+                        loadOrder()
+                    }
+                    ForEach(moduleManager.episodeSources.filter { module in !matchOrder.contains { $0.id == module.id } }) { module in
+                        Button { ModuleAutoMatch.order = matchOrder.map(\.id) + [module.id]; loadOrder() } label: {
+                            matchRow(module, place: nil)
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                }
+            } footer: {
+                Text("settings.automatic_matching_note")
+            }
+            .onAppear(perform: loadOrder)
         }
         .softScrollEdges()
         .navigationTitle("common.modules")

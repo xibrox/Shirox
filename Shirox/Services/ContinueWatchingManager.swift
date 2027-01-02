@@ -59,6 +59,7 @@ struct SimklTrackWrite: Equatable {
         static let watchedHrefs = "watchedEpisodeHrefKeys"
         static let dataVersion = "cwDataVersion"
         static let resetFloors = "trackerResetFloors"
+        static let completedShows = "trackerCompletedShows"
     }
 
     // MARK: - Published Properties
@@ -70,6 +71,9 @@ struct SimklTrackWrite: Equatable {
     /// so they disambiguate flat multi-season lists where episode numbers repeat. Purely
     /// additive — reads still fall back to `watchedKeys` for shows without any marker.
     @Published private(set) var watchedHrefKeys: Set<String> = []
+    /// The Completed shows by AniList id, with their number of episodes: all of them are watched.
+    /// A mark for each would be tens of thousands on a long list, more than iCloud has room for.
+    @Published private var completedShows: [Int: Int] = [:]
     /// Local resets the tracker syncs mustn't undo, by AniList id (see ``TrackerResetFloor``).
     private var resetFloors: [Int: TrackerResetFloor] = [:]
 
@@ -184,6 +188,7 @@ struct SimklTrackWrite: Equatable {
     /// clearing only one left the episode showing as watched.
     func resetEpisodeProgress(aniListID: Int?, moduleId: String?, mediaTitle: String,
                               episodeNumber: Int, episodeHref: String? = nil) {
+        spellOutCompleted(aniListID: aniListID)
         for identity in Self.identities(aniListID: aniListID, moduleId: moduleId) {
             if let key = Self.watchedKey(aniListID: identity.aniListID, moduleId: identity.moduleId,
                                          mediaTitle: mediaTitle, episodeNumber: episodeNumber) {
@@ -203,6 +208,7 @@ struct SimklTrackWrite: Equatable {
     /// Removes all watched marks and CW items for a single show, under every identity it can be
     /// saved under (see `resetEpisodeProgress`).
     func resetProgress(aniListID: Int?, moduleId: String?, mediaTitle: String) {
+        if let aniListID { completedShows[aniListID] = nil }
         for identity in Self.identities(aniListID: aniListID, moduleId: moduleId) {
             if let prefix = Self.watchedPrefix(aniListID: identity.aniListID, moduleId: identity.moduleId,
                                                mediaTitle: mediaTitle) {
@@ -216,6 +222,41 @@ struct SimklTrackWrite: Equatable {
         items.removeAll { matchesAnyIdentity($0, aniListID: aniListID, moduleId: moduleId, mediaTitle: mediaTitle) }
         holdFromTrackerSync(aniListID: aniListID, episodes: nil)
         persist()
+    }
+
+    /// A show set to Completed: every episode is watched and nothing is left to continue.
+    /// An older reset no longer counts.
+    func markCompleted(aniListID: Int?, mediaTitle: String, episodes: Int) {
+        resetProgress(aniListID: aniListID, moduleId: nil, mediaTitle: mediaTitle)
+        guard let aniListID else { return }
+        resetFloors[aniListID] = nil
+        persistResetFloors()
+        setCompleted([aniListID: episodes])
+    }
+
+    /// Takes over what a list says about its shows: the episodes of each Completed one, and 0 for
+    /// one that isn't (any more). Episodes reset here since stay unwatched.
+    private func setCompleted(_ shows: [Int: Int]) {
+        var all = completedShows
+        for (id, episodes) in shows {
+            // The Watching list's own pass asks for its plan, with the real progress.
+            guard episodes > 0 else { all[id] = nil; continue }
+            let plan = trackerSyncPlan(aniListID: id, progress: episodes)
+            if plan.floor == nil {
+                all[id] = episodes
+            } else {
+                all[id] = nil
+                watchedKeys.formUnion(plan.seed.map { "a:\(id):\($0)" })
+            }
+        }
+        if all != completedShows { completedShows = all }
+        persist()
+    }
+
+    /// Writes a Completed show's episodes out as single marks, so one of them can be taken away.
+    private func spellOutCompleted(aniListID: Int?) {
+        guard let aniListID, let episodes = completedShows.removeValue(forKey: aniListID) else { return }
+        watchedKeys.formUnion((1...episodes).map { "a:\(aniListID):\($0)" })
     }
 
     /// Keeps the AniList and MyAnimeList syncs from marking reset episodes watched again (see
@@ -275,6 +316,7 @@ struct SimklTrackWrite: Equatable {
         if items.contains(where: { matchesShow($0, aniListID: aniListID, moduleId: moduleId, mediaTitle: mediaTitle) }) {
             return true
         }
+        if let aniListID, completedShows[aniListID] != nil { return true }
         guard let prefix = Self.watchedPrefix(aniListID: aniListID, moduleId: moduleId, mediaTitle: mediaTitle)
         else { return false }
         return watchedKeys.contains(where: { $0.hasPrefix(prefix) })
@@ -290,6 +332,8 @@ struct SimklTrackWrite: Equatable {
         UserDefaults.standard.removeObject(forKey: Keys.watchedHrefs)
         resetFloors = [:]
         UserDefaults.standard.removeObject(forKey: Keys.resetFloors)
+        completedShows = [:]
+        UserDefaults.standard.removeObject(forKey: Keys.completedShows)
         UserDefaults.standard.set(Self.currentDataVersion, forKey: Keys.dataVersion)
     }
 
@@ -300,6 +344,9 @@ struct SimklTrackWrite: Equatable {
         do {
             let library = try await AniListLibraryService.shared.fetchAllLists(userId: userId)
             let watching = library.filter { $0.status == .current || $0.status == .repeating }
+            setCompleted(Dictionary(library.map { entry in
+                (entry.media.id, entry.status == .completed ? max(entry.progress, entry.media.episodes ?? 0) : 0)
+            }, uniquingKeysWith: max))
             
             var newItems = items
             
@@ -401,6 +448,13 @@ struct SimklTrackWrite: Equatable {
             let active = library.filter {
                 $0.list_status.status == "watching" || $0.list_status.status == "rewatching"
             }
+            // Only what's completed here: a show still on AniList's Watching list is that list's to say.
+            setCompleted(Dictionary(library.compactMap { entry in
+                guard entry.list_status.status == "completed",
+                      let id = IDMappingService.shared.cachedAnilistId(forMALId: entry.node.id) else { return nil }
+                let episodes = max(entry.list_status.num_episodes_watched ?? 0, entry.node.num_episodes ?? 0)
+                return episodes > 0 ? (id, episodes) : nil
+            }, uniquingKeysWith: max))
             var newItems = items
             for entry in active {
                 let progress = entry.list_status.num_episodes_watched ?? 0
@@ -495,6 +549,7 @@ struct SimklTrackWrite: Equatable {
         guard let key = Self.watchedKey(aniListID: aniListID, moduleId: moduleId,
                                         mediaTitle: mediaTitle, episodeNumber: episodeNumber)
         else { return false }
+        if let aniListID, episodeNumber >= 1, episodeNumber <= completedShows[aniListID] ?? 0 { return true }
         return watchedKeys.contains(key)
     }
 
@@ -550,6 +605,7 @@ struct SimklTrackWrite: Equatable {
         guard let key = Self.watchedKey(aniListID: aniListID, moduleId: moduleId,
                                         mediaTitle: mediaTitle, episodeNumber: episodeNumber)
         else { return }
+        spellOutCompleted(aniListID: aniListID)
         watchedKeys.remove(key)
         removeWatchedHref(aniListID: aniListID, moduleId: moduleId,
                           mediaTitle: mediaTitle, episodeHref: episodeHref)
@@ -640,6 +696,7 @@ struct SimklTrackWrite: Equatable {
     func markUnwatched(upThrough episodeNumber: Int,
                        aniListID: Int?, moduleId: String?, mediaTitle: String) {
         guard episodeNumber > 1 else { return }
+        spellOutCompleted(aniListID: aniListID)
         for ep in 1..<episodeNumber {
             if let key = Self.watchedKey(aniListID: aniListID, moduleId: moduleId,
                                          mediaTitle: mediaTitle, episodeNumber: ep) {
@@ -675,8 +732,12 @@ struct SimklTrackWrite: Equatable {
         // Remap the global (module-absolute) episode onto the correct season entry, so the
         // downgrade comparison and the remote write both target the right AniList/MAL entry
         // with season-relative numbers. Single-season shows resolve to nil → behavior unchanged.
-        let mapping = await SeasonChainMapper.shared.resolve(
-            globalEpisode: ep, anchorAniListID: context.aniListID, anchorMALID: context.malID)
+        var mapping = await SeasonChainMapper.shared.entry(
+            episodeHref: context.episodeHref, anchorAniListID: context.aniListID)
+        if mapping == nil {
+            mapping = await SeasonChainMapper.shared.resolve(
+                globalEpisode: ep, anchorAniListID: context.aniListID, anchorMALID: context.malID)
+        }
         let targetAniListID = mapping?.aniListID ?? context.aniListID
         let targetMALID = mapping?.malID
             ?? context.malID
@@ -1178,8 +1239,13 @@ struct SimklTrackWrite: Equatable {
         var aniListID = context.aniListID
         var malID = context.malID
         var totalEpisodes = context.totalEpisodes
-        if let mapping = await SeasonChainMapper.shared.resolve(
-            globalEpisode: rawEp, anchorAniListID: context.aniListID, anchorMALID: context.malID) {
+        var season = await SeasonChainMapper.shared.entry(
+            episodeHref: context.episodeHref, anchorAniListID: context.aniListID)
+        if season == nil {
+            season = await SeasonChainMapper.shared.resolve(
+                globalEpisode: rawEp, anchorAniListID: context.aniListID, anchorMALID: context.malID)
+        }
+        if let mapping = season {
             ep = mapping.relativeEpisode
             aniListID = mapping.aniListID ?? aniListID
             malID = mapping.malID ?? malID
@@ -1444,6 +1510,7 @@ struct SimklTrackWrite: Equatable {
             UserDefaults.standard.set(watchedData, forKey: Keys.watched)
             let watchedHrefData = try JSONEncoder().encode(watchedHrefKeys)
             UserDefaults.standard.set(watchedHrefData, forKey: Keys.watchedHrefs)
+            UserDefaults.standard.set(try JSONEncoder().encode(completedShows), forKey: Keys.completedShows)
         } catch {
             assertionFailure("ContinueWatchingManager: encode failed — \(error)")
         }
@@ -1487,6 +1554,7 @@ struct SimklTrackWrite: Equatable {
         watchedKeys = []
         watchedHrefKeys = []
         resetFloors = [:]
+        completedShows = [:]
         load()
     }
 
@@ -1516,6 +1584,10 @@ struct SimklTrackWrite: Equatable {
         if let hdata = UserDefaults.standard.data(forKey: Keys.watchedHrefs),
            let hdecoded = try? JSONDecoder().decode(Set<String>.self, from: hdata) {
             watchedHrefKeys = hdecoded
+        }
+        if let cdata = UserDefaults.standard.data(forKey: Keys.completedShows),
+           let cdecoded = try? JSONDecoder().decode([Int: Int].self, from: cdata) {
+            completedShows = cdecoded
         }
         if let fdata = UserDefaults.standard.data(forKey: Keys.resetFloors),
            let fdecoded = try? JSONDecoder().decode([String: TrackerResetFloor].self, from: fdata) {

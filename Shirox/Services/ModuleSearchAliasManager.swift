@@ -61,6 +61,20 @@ final class ModuleSearchAliasManager: ObservableObject {
         }
     }
 
+    /// Whether a module's page or another search title is remembered for this show.
+    func hasMatch(mediaId: Int) -> Bool {
+        userDefaults.dictionaryRepresentation().keys.contains { $0.hasPrefix("moduleLastSearchResult_\(keyPrefix)\(mediaId)_") }
+    }
+
+    /// Forgets the page picked for this show in every module, and the titles it was searched by.
+    func forgetMatches(mediaId: Int) {
+        let prefixes = ["moduleLastSearchResult_\(keyPrefix)\(mediaId)_", "\(keyPrefix)\(mediaId)_"]
+        for key in userDefaults.dictionaryRepresentation().keys where prefixes.contains(where: { key.hasPrefix($0) }) {
+            userDefaults.removeObject(forKey: key)
+        }
+        objectWillChange.send()
+    }
+
     // MARK: - Last picked stream title per module
 
     private func streamTitleKey(moduleId: String) -> String {

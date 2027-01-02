@@ -93,6 +93,51 @@ enum SeasonChainMath {
                              relativeEpisode: relative, seasonEpisodeCount: chosen.s.episodeCount)
     }
 
+    /// Which season entry episode `number` of run `run` is, on a module page that lists every season
+    /// in one list and counts from 1 again in each (Season 1: 1…24, Season 2: 1…23). The runs are
+    /// matched to the seasons by their length, so specials listed between two seasons aren't taken
+    /// for one. Returns nil for a run that fits no season, and when the page doesn't start with the
+    /// franchise's first one.
+    static func entry(run: Int, number: Int, runLengths: [Int], anchorAniListID: Int,
+                      siblings: [SiblingSeason]) -> SeasonMapping? {
+        let seasons = siblings.sorted { ($0.tvdbSeason, $0.tvdbEpoffset) < ($1.tvdbSeason, $1.tvdbEpoffset) }
+        guard runLengths.count > 1, runLengths.indices.contains(run), number > 0,
+              seasons.first?.aniListID == anchorAniListID else { return nil }
+        var next = 0
+        for (index, length) in runLengths.enumerated() {
+            guard next < seasons.count else { return nil }
+            // A run is one cour, or the whole season its cours make up. A recap more or less is fine.
+            var cours: ArraySlice<SiblingSeason>?
+            var total = 0
+            for end in next..<seasons.count where seasons[end].tvdbSeason == seasons[next].tvdbSeason {
+                guard let count = seasons[end].episodeCount else { break }
+                total += count
+                let isNewest = end == seasons.count - 1 && index == runLengths.count - 1
+                if abs(total - length) <= 1 || (isNewest && length < total) {
+                    cours = seasons[next...end]
+                    break
+                }
+            }
+            if index == run {
+                guard let cours else { return nil }
+                var number = number
+                for cour in cours.dropLast() {
+                    let count = cour.episodeCount ?? 0
+                    if number <= count { return mapping(cour, number) }
+                    number -= count
+                }
+                return cours.last.map { mapping($0, number) }
+            }
+            if let cours { next = cours.endIndex }
+        }
+        return nil
+    }
+
+    private static func mapping(_ season: SiblingSeason, _ number: Int) -> SeasonMapping {
+        SeasonMapping(aniListID: season.aniListID, malID: season.malID,
+                      relativeEpisode: number, seasonEpisodeCount: season.episodeCount)
+    }
+
     /// Forward complement of `map`: the number of franchise episodes that precede the anchor
     /// season/cour (its 0-based global start). Adding a per-season episode number to this gives
     /// the franchise-absolute episode, used to pick the right entry from a module that

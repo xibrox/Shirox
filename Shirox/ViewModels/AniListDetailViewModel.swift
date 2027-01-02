@@ -9,6 +9,7 @@ final class AniListDetailViewModel: ObservableObject {
 
     // Stream picker state
     @Published var showStreamPicker = false
+    private(set) var picksByHand = false
     @Published var selectedEpisodeNumber: Int?
 
     // Stream results that bubble up from ModuleStreamPickerView
@@ -69,8 +70,10 @@ final class AniListDetailViewModel: ObservableObject {
         if let next = counts.nextAiringEpisode { media?.nextAiringEpisode = MediaAiringEpisode(episode: next) }
     }
 
-    func watchEpisode(_ number: Int) {
+    /// `byHand` leaves the choice of module and stream to the viewer, with Automatic Matching on too.
+    func watchEpisode(_ number: Int, byHand: Bool = false) {
         selectedEpisodeNumber = number
+        picksByHand = byHand
         showStreamPicker = true
     }
 

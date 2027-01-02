@@ -8,7 +8,7 @@ import XCTest
 final class ContinueWatchingResetTests: XCTestCase {
 
     private let touchedKeys = ["continueWatchingItems", "watchedEpisodeKeys",
-                               "watchedEpisodeHrefKeys", "cwDataVersion"]
+                               "watchedEpisodeHrefKeys", "cwDataVersion", "trackerResetFloors", "trackerCompletedShows"]
     private var savedDefaults: [String: Any] = [:]
     private var cw: ContinueWatchingManager { .shared }
 
@@ -40,6 +40,22 @@ final class ContinueWatchingResetTests: XCTestCase {
             episodeHref: "/ep/\(episode)",
             watchedSeconds: 100, totalSeconds: 1000, totalEpisodes: nil,
             availableEpisodes: nil, isAiring: nil, lastWatchedAt: .now, thumbnailUrl: nil)
+    }
+
+    func testCompletedShowIsWatchedUntilAnEpisodeIsReset() {
+        cw.restore(items: [item(3, aniListID: 43)], watchedKeys: [], watchedHrefKeys: [])
+        func watched(_ episode: Int) -> Bool {
+            cw.isWatched(aniListID: 43, moduleId: nil, mediaTitle: "Link Click", episodeNumber: episode)
+        }
+        cw.markCompleted(aniListID: 43, mediaTitle: "Link Click", episodes: 12)
+        XCTAssertTrue(cw.items.isEmpty)
+        XCTAssertTrue(watched(1) && watched(12))
+        XCTAssertFalse(watched(13))
+        cw.resetEpisodeProgress(aniListID: 43, moduleId: nil, mediaTitle: "Link Click", episodeNumber: 5)
+        XCTAssertFalse(watched(5))
+        XCTAssertTrue(watched(4) && watched(6))
+        cw.resetProgress(aniListID: 43, moduleId: nil, mediaTitle: "Link Click")
+        XCTAssertFalse(watched(4))
     }
 
     func testEpisodeResetClearsProgressSavedWithoutTheAniListID() {

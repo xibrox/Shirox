@@ -390,7 +390,7 @@ struct DetailView: View {
                     media: tempMedia,
                     onSave: { status, progress, score in
                         if status == .completed {
-                            ContinueWatchingManager.shared.resetProgress(aniListID: aid, moduleId: nil, mediaTitle: detail.title)
+                            ContinueWatchingManager.shared.markCompleted(aniListID: aid, mediaTitle: detail.title, episodes: progress)
                         } else if progress > 0 {
                             ContinueWatchingManager.shared.markWatched(
                                 upThrough: progress, aniListID: aid,
@@ -1174,7 +1174,7 @@ struct DetailView: View {
                 media: tempMedia,
                 onSave: { status, progress, score in
                     if status == .completed {
-                        ContinueWatchingManager.shared.resetProgress(aniListID: aid, moduleId: nil, mediaTitle: detail.title)
+                        ContinueWatchingManager.shared.markCompleted(aniListID: aid, mediaTitle: detail.title, episodes: progress)
                     } else if progress > 0 {
                         ContinueWatchingManager.shared.markWatched(
                             upThrough: progress, aniListID: aid,
@@ -2492,9 +2492,29 @@ private struct ModuleEpisodeRowContainer: View {
     #endif
 
     @State private var aniMapEpisode: AniMapEpisode?
+    /// The season the episode is of, on a page that lists several and numbers each from 1.
+    @State private var seasonEntry: SeasonMapping?
     @State private var pendingDowngrade: RemoteDowngrade?
 
     private var epNum: Int { Int(episode.number) }
+
+    /// What the page's own title knows by number is about its first season.
+    private var isInLaterSeason: Bool { SeasonChainMapper.shared.isInLaterSeason(episode.href) }
+
+    /// Watched by its number in its season's own entry, or in the page's.
+    private var isWatchedByNumber: Bool {
+        if let season = seasonEntry, let id = season.aniListID, id != aniListID {
+            return continueWatching.isWatched(aniListID: id, moduleId: moduleId, mediaTitle: mediaTitle,
+                                              episodeNumber: season.relativeEpisode)
+        }
+        if isInLaterSeason { return false }
+        return ContinueWatchingManager.isEpisodeWatched(
+            watchedByHref: false,
+            watchedByNumber: continueWatching.isWatched(
+                aniListID: aniListID, moduleId: moduleId, mediaTitle: mediaTitle, episodeNumber: epNum),
+            showUsesHrefTracking: showUsesHrefTracking,
+            numberIsAmbiguous: numberIsAmbiguous)
+    }
 
     private var markContext: MarkContext {
         MarkContext(
@@ -2554,14 +2574,8 @@ private struct ModuleEpisodeRowContainer: View {
     private var progress: Double? {
         // Reconcile the season-unique href marker with the legacy number key so completing
         // S1 E5 doesn't light up S2 E5 on a flat multi-season list (see isEpisodeWatched).
-        let watched = ContinueWatchingManager.isEpisodeWatched(
-            watchedByHref: continueWatching.isWatchedHref(
-                aniListID: aniListID, moduleId: moduleId, mediaTitle: mediaTitle, episodeHref: episode.href),
-            watchedByNumber: continueWatching.isWatched(
-                aniListID: aniListID, moduleId: moduleId, mediaTitle: mediaTitle, episodeNumber: epNum),
-            showUsesHrefTracking: showUsesHrefTracking,
-            numberIsAmbiguous: numberIsAmbiguous)
-        if watched { return 1.0 }
+        if continueWatching.isWatchedHref(aniListID: aniListID, moduleId: moduleId, mediaTitle: mediaTitle,
+                                          episodeHref: episode.href) || isWatchedByNumber { return 1.0 }
 
         let mid = moduleId
         // Match on the unique episode href, not the number: on a flat multi-season list the
@@ -2592,7 +2606,7 @@ private struct ModuleEpisodeRowContainer: View {
         // returning nil, so browsing a partially-downloaded series online still shows
         // art for the rest. When offline, aniMapEpisode is itself nil, so this still
         // ends at the gray placeholder without queueing failing fetches.
-        if let snap = store.snapshot(mediaTitle: mediaTitle, moduleId: moduleId),
+        if !isInLaterSeason, let snap = store.snapshot(mediaTitle: mediaTitle, moduleId: moduleId),
            let relPath = snap.episodes[epNum]?.thumbnailFile {
             return store.localFileURL(in: snap, relative: relPath).absoluteString
         }
@@ -2608,7 +2622,8 @@ private struct ModuleEpisodeRowContainer: View {
     private var preferredTitle: String? {
         if let live = aniMapEpisode?.title, !live.isEmpty { return live }
         #if !os(tvOS)
-        if let snap = DownloadedMediaSnapshotStore.shared.snapshot(mediaTitle: mediaTitle, moduleId: moduleId),
+        if !isInLaterSeason,
+           let snap = DownloadedMediaSnapshotStore.shared.snapshot(mediaTitle: mediaTitle, moduleId: moduleId),
            let t = snap.episodes[epNum]?.title, !t.isEmpty {
             return t
         }
@@ -2710,10 +2725,24 @@ private struct ModuleEpisodeRowContainer: View {
         // ID must include epNum — every row of the same show shares aniListID, so
         // without it LazyVStack-recycled rows keep the previous episode's
         // aniMapEpisode state and render the wrong thumbnail/title.
-        .task(id: "\(aniListID ?? 0)-\(epNum)") {
+        .task(id: "\(aniListID ?? 0)-\(epNum)-\(episode.href)") {
             guard let aid = aniListID else {
                 aniMapEpisode = nil
                 return
+            }
+            if numberIsAmbiguous || isInLaterSeason {
+                seasonEntry = await SeasonChainMapper.shared.entry(episodeHref: episode.href, anchorAniListID: aid)
+                if let season = seasonEntry, let id = season.aniListID {
+                    aniMapEpisode = await TVDBMappingService.shared.getEpisode(for: id, episodeNumber: season.relativeEpisode)
+                    return
+                }
+                // A season nothing is known about has its numbers, not the first one's pictures.
+                if isInLaterSeason {
+                    aniMapEpisode = nil
+                    return
+                }
+            } else {
+                seasonEntry = nil
             }
             aniMapEpisode = await TVDBMappingService.shared.getEpisode(for: aid, episodeNumber: epNum)
         }

@@ -13,6 +13,8 @@ struct BatchDownloadModulePickerView: View {
     let onDismiss: () -> Void
 
     @EnvironmentObject private var moduleManager: ModuleManager
+    @AppStorage("useDefaultExtension") private var useDefaultExtension = false
+    @AppStorage("autoPickLastStream") private var autoPickLastStream = false
     @State private var streamPickerItem: StreamPickerItem?
     @State private var chosenStreamTitle: String?
     @State private var chosenPickerItem: StreamPickerItem?
@@ -24,10 +26,52 @@ struct BatchDownloadModulePickerView: View {
         let module: ModuleDefinition
     }
 
+    private var visibleModules: [ModuleDefinition] {
+        if useDefaultExtension, let active = moduleManager.activeModule, active.kind == .anime { return [active] }
+        return moduleManager.episodeSources
+    }
+
+    private func download(_ pickerItem: StreamPickerItem, streamTitle: String) {
+        let mod = pickerItem.module
+        let item = pickerItem.searchItem
+        let epNums = episodeNumbers
+        let imgUrl = imageUrl
+        let mId = mediaId
+        let mTitle = animeTitle
+        let numbering = seasonNumbering
+        
+        // Fetch episodes once to get the EpisodeLink objects
+        Task {
+            let r = ModuleJSRunner()
+            do {
+                try await r.load(module: mod)
+                let list = try await r.fetchEpisodes(url: item.href)
+                let allEpisodes = numbering?.seasonEpisodes(in: list) ?? list
+                // The batch reads each episode's streams through the module in use, which
+                // may not be the one picked here.
+                _ = await ModuleManager.shared.selectAndAwaitReady(mod)
+
+                DownloadManager.shared.batchDownload(
+                    mediaTitle: mTitle,
+                    imageUrl: imgUrl,
+                    aniListID: mId,
+                    moduleId: mod.id,
+                    detailHref: item.href,
+                    episodes: allEpisodes,
+                    episodeNumbers: epNums,
+                    streamTitle: streamTitle
+                )
+            } catch {
+                ToastManager.shared.show(message: String(localized: "downloads.failed_to_load_episodes \(error.localizedDescription)"), type: .error)
+            }
+        }
+        onDismiss()
+    }
+
     var body: some View {
         NavigationStack {
             ModulePickerRows {
-                ForEach(moduleManager.episodeSources) { module in
+                ForEach(visibleModules) { module in
                     BatchDownloadModuleRow(
                         module: module,
                         mediaId: mediaId,
@@ -36,7 +80,15 @@ struct BatchDownloadModulePickerView: View {
                         imageUrl: imageUrl,
                         seasonNumbering: seasonNumbering
                     ) { streams, searchItem in
-                        streamPickerItem = StreamPickerItem(streams: streams, searchItem: searchItem, module: module)
+                        let found = StreamPickerItem(streams: streams, searchItem: searchItem, module: module)
+                        let saved = autoPickLastStream ? ModuleSearchAliasManager.shared.getLastStreamTitle(moduleId: module.id) : nil
+                        if streams.count == 1 {
+                            download(found, streamTitle: streams[0].title)
+                        } else if let match = streams.first(where: { $0.title == saved }) {
+                            download(found, streamTitle: match.title)
+                        } else {
+                            streamPickerItem = found
+                        }
                     }
                     .modulePickerRow()
                 }
@@ -54,42 +106,8 @@ struct BatchDownloadModulePickerView: View {
                 guard let streamTitle = chosenStreamTitle, let pickerItem = chosenPickerItem else { return }
                 chosenStreamTitle = nil
                 chosenPickerItem = nil
-                
-                let mod = pickerItem.module
-                let item = pickerItem.searchItem
-                let epNums = episodeNumbers
-                let imgUrl = imageUrl
-                let mId = mediaId
-                let mTitle = animeTitle
-                let numbering = seasonNumbering
-                
-                // Fetch episodes once to get the EpisodeLink objects
-                Task {
-                    let r = ModuleJSRunner()
-                    do {
-                        try await r.load(module: mod)
-                        let list = try await r.fetchEpisodes(url: item.href)
-                        let allEpisodes = numbering?.seasonEpisodes(in: list) ?? list
-                        // The batch reads each episode's streams through the module in use, which
-                        // may not be the one picked here.
-                        _ = await ModuleManager.shared.selectAndAwaitReady(mod)
-
-                        DownloadManager.shared.batchDownload(
-                            mediaTitle: mTitle,
-                            imageUrl: imgUrl,
-                            aniListID: mId,
-                            moduleId: mod.id,
-                            detailHref: item.href,
-                            episodes: allEpisodes,
-                            episodeNumbers: epNums,
-                            streamTitle: streamTitle
-                        )
-                    } catch {
-                        ToastManager.shared.show(message: String(localized: "downloads.failed_to_load_episodes \(error.localizedDescription)"), type: .error)
-                    }
-                }
-                
-                onDismiss()
+                ModuleSearchAliasManager.shared.setLastStreamTitle(moduleId: pickerItem.module.id, title: streamTitle)
+                download(pickerItem, streamTitle: streamTitle)
             }, content: { pickerItem in
                 DownloadStreamPickerView(streams: pickerItem.streams) { stream in
                     chosenStreamTitle = stream.title
@@ -170,7 +188,27 @@ private final class BatchDownloadModuleRowViewModel: ObservableObject {
     func startFind() {
         state = .loading   // at once, or the row shows String(localized: "downloads.not_searching") for a frame
         ModuleSearchAliasManager.shared.setAlias(mediaId: mediaId, animeTitle: originalAnimeTitle, moduleId: module.id, alias: searchTitle)
-        currentTask = Task { await find() }
+        if UserDefaults.standard.bool(forKey: "autoPickLastSearchResult"),
+           let saved = ModuleSearchAliasManager.shared.getLastSearchResultHref(
+               mediaId: mediaId, animeTitle: originalAnimeTitle, moduleId: module.id) {
+            currentTask = Task { await findFast(savedHref: saved) }
+        } else {
+            currentTask = Task { await find() }
+        }
+    }
+
+    /// The result picked last time, without a search; a search when it has gone.
+    private func findFast(savedHref: String) async {
+        let r = ModuleJSRunner(); runner = r
+        do {
+            try await r.load(module: module)
+        } catch {
+            if (error as? CancellationError) != nil { return }
+            settle(.error(error.localizedDescription))
+            return
+        }
+        await fetchStreamsForPicker(from: SearchItem(title: originalAnimeTitle, image: imageUrl, href: savedHref))
+        if case .error = state { await find() }
     }
 
     func verifyAndRetry() {
@@ -183,6 +221,8 @@ private final class BatchDownloadModuleRowViewModel: ObservableObject {
     }
 
     func startFetchStreamsForPicker(from item: SearchItem) {
+        ModuleSearchAliasManager.shared.setLastSearchResultHref(
+            mediaId: mediaId, animeTitle: originalAnimeTitle, moduleId: module.id, href: item.href)
         currentTask = Task { await fetchStreamsForPicker(from: item) }
     }
 

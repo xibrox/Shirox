@@ -24,7 +24,7 @@ extension JSEngine {
               let array = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             throw JSEngineError.parseError(String(localized: "detail.could_not_parse_episodes"))
         }
-        return array.compactMap { item in
+        let links = array.compactMap { item -> EpisodeLink? in
             guard let href = item["href"] as? String else { return nil }
             let number: Double
             if let n = item["number"] as? Double {
@@ -36,5 +36,7 @@ extension JSEngine {
             }
             return EpisodeLink(number: number, href: href)
         }
+        SeasonChainMapper.shared.remember(links)
+        return links
     }
 }

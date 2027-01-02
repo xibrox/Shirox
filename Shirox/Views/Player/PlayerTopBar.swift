@@ -9,6 +9,8 @@ struct PlayerTopBar: View {
     @Binding var isLocked: Bool
     /// The player's own mute, apart from the device's volume.
     @Binding var isMuted: Bool
+    /// The volume slider's value, where there's room for one; nil hides it.
+    var volume: Binding<Float>?
     var onPiP: (() -> Void)?
     /// Opens or closes the Video Details panel, by pressing the title; nil when there's none.
     var onInfo: (() -> Void)?
@@ -116,6 +118,7 @@ struct PlayerTopBar: View {
                     #if os(macOS)
                     .help(isMuted ? String(localized: "player.unmute_m") : String(localized: "player.mute_m"))
                     #endif
+                volumeSlider
                 #if os(iOS)
                 barButton("lock.open.fill") {
                     withAnimation(.easeInOut(duration: 0.2)) { isLocked = true }
@@ -290,8 +293,10 @@ struct PlayerTopBar: View {
         .help(isPictureInPicture ? String(localized: "player.back_to_the_full_window") : String(localized: "player.picture_in_picture_p"))
         muteButton(iconSize: iconSize, frameSize: frameSize)
             .help(isMuted ? String(localized: "player.unmute_m") : String(localized: "player.mute_m"))
+        volumeSlider
         #else
         muteButton(iconSize: iconSize, frameSize: frameSize)
+        volumeSlider
         Button {
             withAnimation(.easeInOut(duration: 0.2)) { isLocked.toggle() }
         } label: {
@@ -301,6 +306,12 @@ struct PlayerTopBar: View {
                 .frame(width: frameSize, height: frameSize)
         }
         .buttonStyle(.plain)
+        #endif
+    }
+
+    @ViewBuilder private var volumeSlider: some View {
+        #if !os(tvOS)
+        if isLandscape, let volume { PlayerVolumeSlider(volume: volume, isMuted: $isMuted).padding(.trailing, 6) }
         #endif
     }
 

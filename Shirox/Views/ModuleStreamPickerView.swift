@@ -29,8 +29,10 @@ struct ModuleStreamPickerView: View {
     var seasonNumbering: ModuleSeasonNumbering?
     /// The show, for Seanime streaming providers' searches — from the anime page's AniList entry.
     var seanimeMedia: SeanimeSearchMedia?
-    /// Off when the streams are for downloading: Jellyfin's play.
-    var offersJellyfin = true
+    /// The streams are for downloading. Jellyfin's play, so it isn't offered.
+    var isDownload = false
+    /// Another stream was asked for, so Automatic Matching doesn't pick.
+    var picksByHand = false
     let onDismiss: () -> Void
     let onStreamsLoaded: ([StreamResult], StreamResult?, String?, Int?, String?) -> Void  // allStreams, selectedStream, showHref, availableCount, episodeHref
 
@@ -38,6 +40,9 @@ struct ModuleStreamPickerView: View {
     @AppStorage("useDefaultExtension") private var useDefaultExtension = false
     @StateObject private var vmStore = ModuleStreamVMStore()
     @StateObject private var jellyfin = JellyfinMatches()
+    /// Automatic Matching's state: the module it's looking in, and whether it's over.
+    @State private var matching: ModuleDefinition?
+    @State private var matchingEnded = false
 
     private var visibleModules: [ModuleDefinition] {
         if useDefaultExtension, let active = moduleManager.activeModule, active.kind == .anime {
@@ -48,36 +53,11 @@ struct ModuleStreamPickerView: View {
 
     var body: some View {
         NavigationStack {
-            ModulePickerRows {
-                if !jellyfin.items.isEmpty {
-                    JellyfinMatchesShelf(items: jellyfin.items)
-                        .listRowInsets(EdgeInsets())
-                        .modulePickerRow()
-                }
-                if visibleModules.isEmpty {
-                    Text("modules.no_anime_modules")
-                        .foregroundStyle(.secondary)
-                        .modulePickerRow()
-                }
-                ForEach(visibleModules) { module in
-                    ModuleStreamRow(
-                        module: module,
-                        mediaId: mediaId,
-                        animeTitle: animeTitle,
-                        episodeNumber: episodeNumber,
-                        rowVm: vmStore.get(for: module, mediaId: mediaId, animeTitle: animeTitle,
-                                           episodeNumber: episodeNumber, seasonNumbering: seasonNumbering,
-                                           seanimeMedia: seanimeMedia)
-                    ) { streams, selectedStream, showHref, availableCount, episodeHref in
-                        moduleManager.selectModule(module)
-                        onDismiss()
-                        onStreamsLoaded(streams, selectedStream, showHref, availableCount, episodeHref)
-                    }
-                    .modulePickerRow()
-                }
+            Group {
+                if modulesToMatch.isEmpty || matchingEnded { rows } else { matchingStatus }
             }
-
-            .navigationTitle("modules.watch_episode \(episodeNumber)")
+            .navigationTitle(isDownload ? LocalizedStringKey("downloads.download_episode \(episodeNumber)")
+                                        : LocalizedStringKey("modules.watch_episode \(episodeNumber)"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -88,7 +68,8 @@ struct ModuleStreamPickerView: View {
             }
             .appTint()
         }
-        .task { if offersJellyfin { await jellyfin.search(animeTitle) } }
+        .task(id: matchingEnded) { await match() }
+        .task { if !isDownload { await jellyfin.search(animeTitle) } }
         #if os(iOS)
         .adaptivePresentationDetents([.medium, .large])
 
@@ -97,6 +78,91 @@ struct ModuleStreamPickerView: View {
         .macSheetFrame()
 
         #endif
+    }
+
+    private func rowVm(for module: ModuleDefinition) -> ModuleStreamRowViewModel {
+        vmStore.get(for: module, mediaId: mediaId, animeTitle: animeTitle, episodeNumber: episodeNumber,
+                    seasonNumbering: seasonNumbering, seanimeMedia: seanimeMedia)
+    }
+
+    private func finish(with module: ModuleDefinition, _ streams: [StreamResult], _ selected: StreamResult?,
+                        _ showHref: String?, _ count: Int?, _ episodeHref: String?) {
+        moduleManager.selectModule(module)
+        onDismiss()
+        onStreamsLoaded(streams, selected, showHref, count, episodeHref)
+    }
+
+    // MARK: Automatic Matching
+
+    private var modulesToMatch: [ModuleDefinition] {
+        picksByHand ? [] : ModuleAutoMatch.modules(from: moduleManager.episodeSources)
+    }
+
+    private func match() async {
+        guard !matchingEnded else { return }
+        for module in modulesToMatch {
+            matching = module
+            let vm = rowVm(for: module)
+            let streams = await vm.findAutomatically()
+            // Cancelled, or choosing by hand since: the rows are looking for themselves.
+            guard !Task.isCancelled, !matchingEnded else { return }
+            guard let streams, let first = streams.first else {
+                vmStore.viewModels[module.id] = nil
+                continue
+            }
+            matchingEnded = true
+            let saved = ModuleSearchAliasManager.shared.getLastStreamTitle(moduleId: module.id)
+            finish(with: module, streams, streams.first { $0.title == saved } ?? first,
+                   vm.selectedEpisodeHref, vm.availableCount, vm.selectedEpisodeActualHref)
+            return
+        }
+        matchingEnded = true
+    }
+
+    private var matchingStatus: some View {
+        VStack(spacing: 20) {
+            ProgressView()
+            if let matching {
+                Text("modules.looking_in \(matching.sourceName)")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+            }
+            Button("modules.choose_myself") {
+                // The rows start afresh, and the search going on stops with its task.
+                vmStore.viewModels.removeAll()
+                matchingEnded = true
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var rows: some View {
+        ModulePickerRows {
+            if !jellyfin.items.isEmpty {
+                JellyfinMatchesShelf(items: jellyfin.items)
+                    .listRowInsets(EdgeInsets())
+                    .modulePickerRow()
+            }
+            if visibleModules.isEmpty {
+                Text("modules.no_anime_modules")
+                    .foregroundStyle(.secondary)
+                    .modulePickerRow()
+            }
+            ForEach(visibleModules) { module in
+                ModuleStreamRow(
+                    module: module,
+                    mediaId: mediaId,
+                    animeTitle: animeTitle,
+                    episodeNumber: episodeNumber,
+                    rowVm: rowVm(for: module)
+                ) { streams, selectedStream, showHref, availableCount, episodeHref in
+                    finish(with: module, streams, selectedStream, showHref, availableCount, episodeHref)
+                }
+                .modulePickerRow()
+            }
+        }
     }
 }
 
@@ -269,6 +335,29 @@ private final class ModuleStreamRowViewModel: ObservableObject {
         }
     }
 
+    /// Automatic Matching: the streams of the episode, when this module surely has the show. The
+    /// result picked for it before is used again.
+    func findAutomatically() async -> [StreamResult]? {
+        state = .loading
+        if let saved = ModuleSearchAliasManager.shared.getLastSearchResultHref(
+            mediaId: mediaId, animeTitle: originalAnimeTitle, moduleId: module.id) {
+            await findFast(savedHref: saved)
+        } else {
+            await find()
+        }
+        if Task.isCancelled { return nil }
+        if case .searchResults(let results) = state {
+            let titles = [originalAnimeTitle, searchTitle, seanimeMedia?.englishTitle, seanimeMedia?.romajiTitle].compactMap { $0 }
+            guard let pick = ModuleAutoMatch.pick(titles: titles, from: results, title: { $0.title }) else { return nil }
+            await selectResult(pick.item, targetEpisodeNumber: targetEpisodeNumber, mustListSeason: pick.needsLaterSeasons)
+            if readyStreams != nil {
+                ModuleSearchAliasManager.shared.setLastSearchResultHref(
+                    mediaId: mediaId, animeTitle: originalAnimeTitle, moduleId: module.id, href: pick.item.href)
+            }
+        }
+        return readyStreams
+    }
+
     func find() async {
         let keyword = searchTitle.trimmingCharacters(in: .whitespaces)
         guard !keyword.isEmpty else { state = .idle; return }
@@ -306,7 +395,8 @@ private final class ModuleStreamRowViewModel: ObservableObject {
         }
     }
 
-    func selectResult(_ item: SearchItem, targetEpisodeNumber: Int) async {
+    /// `mustListSeason`: the result is an earlier season's, whose page has to go on to this one.
+    func selectResult(_ item: SearchItem, targetEpisodeNumber: Int, mustListSeason: Bool = false) async {
         guard let r = runner else { return }
         state = .loadingEpisodes(item)
         currentSearchResultHref = item.href
@@ -320,7 +410,12 @@ private final class ModuleStreamRowViewModel: ObservableObject {
             }
             availableCount = episodes.count
 
-            if let matched = matchEpisode(from: episodes, target: targetEpisodeNumber, seasonOffset: await episodeOffset(listCount: episodes.count)) {
+            let offset = await episodeOffset(listCount: episodes.count)
+            if mustListSeason, offset <= 0 || episodes.count < offset + targetEpisodeNumber {
+                settle(.selectingEpisode(episodes))
+                return
+            }
+            if let matched = matchEpisode(from: episodes, target: targetEpisodeNumber, seasonOffset: offset) {
                 state = .loadingStreams
                 selectedEpisodeHref = item.href
                 selectedEpisodeActualHref = matched.href

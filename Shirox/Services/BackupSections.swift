@@ -147,7 +147,7 @@ struct SettingsBackupSection: BackupSection {
     static let boolKeys = [
         "aniListTrackingEnabled", "malTrackingEnabled", "simklTrackingEnabled", "dualSync",
         "autoDeleteWatched", "autoNextEpisode", "autoPickLastSearchResult", SearchViewModel.searchesTrackerKey, LibraryViewModel.includesMyLibraryKey,
-        "autoPickLastStream", "autoResumeDownloads", "autoSkipSegments",
+        "autoPickLastStream", ModuleAutoMatch.enabledKey, "autoResumeDownloads", "autoSkipSegments",
         "backgroundDownloadsEnabled", "defaultReverseSort", "forceLandscape",
         "autoRotateForcedLandscape",
         "librarySortAscending", "playerLiquidGlass", "rateOnFinish", "playerSpatialAudio", "playerPlayInBackground",
@@ -170,7 +170,7 @@ struct SettingsBackupSection: BackupSection {
         PullToRefreshStyle.key, "discordApplicationID"
     ]
 
-    static let stringListKeys = [AniListMappingManager.manualTrackingKey]
+    static let stringListKeys = [AniListMappingManager.manualTrackingKey, ModuleAutoMatch.orderKey]
 
     private enum SubtitleKeys {
         static let colorR = "subtitle.color.r"

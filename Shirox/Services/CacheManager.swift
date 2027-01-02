@@ -46,7 +46,7 @@ final class CacheManager: ObservableObject {
     var continueWatchingSize: Int {
         // Everything Reset Watch Progress clears: the cards, both kinds of watched mark, and the
         // resets held back from the tracker syncs. Only the first two were counted.
-        let keys = ["continueWatchingItems", "watchedEpisodeKeys", "watchedEpisodeHrefKeys", "trackerResetFloors"]
+        let keys = ["continueWatchingItems", "watchedEpisodeKeys", "watchedEpisodeHrefKeys", "trackerResetFloors", "trackerCompletedShows"]
         var total = 0
         for key in keys {
             if let data = UserDefaults.standard.data(forKey: key) {

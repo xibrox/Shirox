@@ -1481,15 +1481,17 @@ struct LibraryView: View {
                            isWide: isWallWide, media: entry.media,
                            size: size, isLead: isLead, progressText: card.progressText,
                            fraction: card.fraction, coveredHeight: coveredHeight, startsPage: isLead,
-                           onPlay: resumable.map { item in { ContinueWatchingResume.resume(item) } })
+                           hasPlayButton: resumable != nil)
         }
         .buttonStyle(FullScreenPageStyle())
+        .accessibilityLabel(Text(verbatim: "\(entry.media.title.displayTitle), \(card.progressText)"))
+        .wallPlayButton(coveredHeight: coveredHeight,
+                        action: resumable.map { item in { ContinueWatchingResume.resume(item) } })
         .overlay(alignment: .topTrailing) {
             // The large one's corner is under the bar.
             if !isLead { NewEpisodesBadge(entry: entry).padding(10) }
         }
         .zoomSource(entry.id, in: isShown ? sheetZoom : besideZoom, cornerRadius: 0)
-        .accessibilityLabel(Text(verbatim: "\(entry.media.title.displayTitle), \(card.progressText)"))
         .contextMenu { entryMenu(entry) }
     }
 
@@ -1793,9 +1795,10 @@ struct LibraryView: View {
                         onSave: { status, progress, score in
                             let onDevice = vm.isOnDevice(entry)
                             let onSimkl = vm.source == .simkl && !onDevice
-                            if status == .completed {
-                                ContinueWatchingManager.shared.resetProgress(
-                                    aniListID: entry.media.id, moduleId: nil, mediaTitle: entry.media.title.searchTitle
+                            if status == .completed, vm.mediaType != .manga {
+                                ContinueWatchingManager.shared.markCompleted(
+                                    aniListID: entry.media.id, mediaTitle: entry.media.title.searchTitle,
+                                    episodes: max(progress, entry.media.episodes ?? 0)
                                 )
                             }
                             Task {

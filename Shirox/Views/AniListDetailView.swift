@@ -390,7 +390,8 @@ struct AniListDetailView: View {
                     let cw = continueWatchingItem(for: media)
                     ModuleWebsiteButton(href: cw?.detailHref, moduleId: cw?.moduleId,
                                         trackers: TrackerWebLinks.links(anilist: pageAniListID, mal: pageMALID,
-                                                                        simkl: pageSimklID))
+                                                                        simkl: pageSimklID),
+                                        mediaId: media.id)
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -412,7 +413,8 @@ struct AniListDetailView: View {
                     let cw = continueWatchingItem(for: media)
                     ModuleWebsiteButton(href: cw?.detailHref, moduleId: cw?.moduleId,
                                         trackers: TrackerWebLinks.links(anilist: pageAniListID, mal: pageMALID,
-                                                                        simkl: pageSimklID))
+                                                                        simkl: pageSimklID),
+                                        mediaId: media.id)
                 }
                 editToolbarButton
                 BookmarkButton(media: vm.media, style: .toolbar)
@@ -511,6 +513,7 @@ struct AniListDetailView: View {
                     animeTitle: media.title.searchTitle,
                     episodeNumber: ep,
                     seanimeMedia: SeanimeSearchMedia(media: media),
+                    picksByHand: vm.picksByHand,
                     onDismiss: { vm.showStreamPicker = false },
                     onStreamsLoaded: { streams, selectedStream, showHref, availableCount, episodeHref in
                         vm.onStreamsLoaded(streams, selectedStream: selectedStream, episodeHref: showHref, availableCount: availableCount, actualEpisodeHref: episodeHref)
@@ -547,14 +550,18 @@ struct AniListDetailView: View {
         #if !os(tvOS)
         .adaptiveSheet(item: $pendingDownloadEpisodeNumber) { item in
             if let media = vm.media {
-                DownloadModulePickerView(
+                ModuleStreamPickerView(
                     mediaId: media.id,
                     animeTitle: media.title.searchTitle,
                     episodeNumber: item.episodeNumber,
+                    seanimeMedia: SeanimeSearchMedia(media: media),
+                    isDownload: true,
                     onDismiss: { pendingDownloadEpisodeNumber = nil },
-                    onStreamsLoaded: { streams, episodeHref in
-                        guard let stream = streams.first else { return }
-                        vm.pendingDownloadEpisode = (EpisodeLink(number: Double(item.episodeNumber), href: episodeHref ?? ""), item.episodeNumber)
+                    onStreamsLoaded: { streams, selected, showHref, _, _ in
+                        guard let stream = selected ?? streams.first else { return }
+                        // The module's page of the show: a download from here goes on from that
+                        // (see `DetailView.onlineNextLoader`).
+                        vm.pendingDownloadEpisode = (EpisodeLink(number: Double(item.episodeNumber), href: showHref ?? ""), item.episodeNumber)
                         vm.pendingDownloadMedia = media
                         vm.pendingDownloadModule = moduleManager.activeModule
                         vm.downloadWithSelectedStream(stream)
@@ -727,8 +734,8 @@ struct AniListDetailView: View {
             existingEntry = updated
         }
         if status == .completed {
-            ContinueWatchingManager.shared.resetProgress(
-                aniListID: media.id, moduleId: nil, mediaTitle: media.title.searchTitle
+            ContinueWatchingManager.shared.markCompleted(
+                aniListID: media.id, mediaTitle: media.title.searchTitle, episodes: max(progress, media.episodes ?? 0)
             )
         } else if progress > 0 {
             ContinueWatchingManager.shared.markWatched(
@@ -1077,7 +1084,7 @@ struct AniListDetailView: View {
         .disabled(total == 0)
         .contextMenu {
             if total > 0 {
-                Button { vm.watchEpisode(nextEp) } label: {
+                Button { vm.watchEpisode(nextEp, byHand: true) } label: {
                     Label("detail.change_stream", icon: "arrow.triangle.2.circlepath")
                 }
                 #if !os(tvOS)
@@ -1607,7 +1614,7 @@ struct AniListDetailView: View {
             onDownload: sel ? nil : {
                 pendingDownloadEpisodeNumber = DownloadEpisodeItem(episodeNumber: ep)
             },
-            onTryOtherStream: { vm.watchEpisode(ep) },
+            onTryOtherStream: { vm.watchEpisode(ep, byHand: true) },
             isSelectionMode: sel,
             isSelected: selected,
             style: style
@@ -1624,7 +1631,7 @@ struct AniListDetailView: View {
             aniListStatus: existingEntry?.status,
             isAiring: media.status == "RELEASING",
             onTap: { tapEpisode(ep, media: media) },
-            onTryOtherStream: { vm.watchEpisode(ep) },
+            onTryOtherStream: { vm.watchEpisode(ep, byHand: true) },
             style: style
         )
         #endif

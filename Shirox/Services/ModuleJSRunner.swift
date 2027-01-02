@@ -124,6 +124,7 @@ final class ModuleJSRunner {
             "[Episodes] \(url) → \(links.count) eps numbers=[\(links.prefix(60).map { $0.number.truncatingRemainder(dividingBy: 1) == 0 ? String(Int($0.number)) : String($0.number) }.joined(separator: ","))]",
             type: "Download"
         )
+        SeasonChainMapper.shared.remember(links)
         return links
     }
 
@@ -333,7 +334,7 @@ final class ModuleJSRunner {
                             headers: jsHeaders,
                             body: body
                         )
-                        let responseText = String(data: data, encoding: .utf8) ?? ""
+                        let responseText = JSEngine.bodyText(data)
                         let responseObj = ctx.makeFetchResponse(
                             status: status, statusText: nil, url: finalURL, headers: headersDict, body: responseText,
                             data: data
@@ -379,12 +380,12 @@ final class ModuleJSRunner {
                         }
                     }
 
-                    var (data, response) = try await self.hosts.send(request) { try await self.session.data(for: $0) }
+                    var (data, response) = try await self.hosts.send(request) { try await self.session.decodedData(for: $0) }
                     guard var httpResponse = response as? HTTPURLResponse else {
                         reject.call(withArguments: ["No response data"])
                         return
                     }
-                    var responseText = String(data: data, encoding: .utf8) ?? ""
+                    var responseText = JSEngine.bodyText(data)
 
                     // CF reactive retry: bypass the final redirect destination, retry directly against it
                     if JSEngine.isTurnstileResponse(status: httpResponse.statusCode, body: responseText) {
@@ -397,9 +398,9 @@ final class ModuleJSRunner {
                             session: self.session
                         )
                         if let recovered {
-                            data = recovered.data
+                            data = try HTTPBodyDecoding.decoded(recovered.data, response: recovered.response)
                             httpResponse = recovered.response
-                            responseText = String(data: recovered.data, encoding: .utf8) ?? ""
+                            responseText = JSEngine.bodyText(data)
                         } else {
                             self.lastTurnstileURL = cfResponseURL
                             CloudflareBypassManager.shared.flagPendingVerification(for: cfResponseURL)

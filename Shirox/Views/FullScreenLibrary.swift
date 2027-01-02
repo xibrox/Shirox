@@ -91,8 +91,8 @@ struct PosterWallTile: View {
     var coveredHeight: CGFloat = 0
     /// It's at the very top of the page, and grows when the page is pulled down.
     var startsPage = false
-    /// Resumes the episode it stopped in; nil when there's none to go on with.
-    var onPlay: (() -> Void)?
+    /// Leaves the corner free for `wallPlayButton`.
+    var hasPlayButton = false
 
     @State private var tint = ArtworkTint.neutral
 
@@ -114,6 +114,7 @@ struct PosterWallTile: View {
                 }
             }
             .contentShape(Rectangle())
+            .preference(key: WallTintKey.self, value: tint)
     }
 
     private var shade: Color { isLead ? tint.shade : .black }
@@ -146,17 +147,7 @@ struct PosterWallTile: View {
                         .foregroundStyle(tint.accent)
                 }
                 Spacer(minLength: 0)
-                if let onPlay {
-                    Button(action: onPlay) {
-                        IconView("play.fill")
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(tint.onAccent)
-                            .frame(width: 60, height: 60)
-                            .background(tint.accent, in: Circle())
-                    }
-                    .pressable()
-                    .accessibilityLabel("shared.play")
-                }
+                if hasPlayButton { Color.clear.frame(width: 60, height: 60) }
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 24 + coveredHeight)
@@ -231,7 +222,34 @@ struct WallSearchField: View {
     }
 }
 
+/// The artwork's colours of a wall's tile, for the play button drawn over it.
+private struct WallTintKey: PreferenceKey {
+    static let defaultValue = ArtworkTint.neutral
+    static func reduce(value: inout ArtworkTint, nextValue: () -> ArtworkTint) { value = nextValue() }
+}
+
 extension View {
+    /// The play button over the large tile's corner, which resumes the episode it stopped in; none
+    /// without an action. Over the tile's own button: inside it, a press went to neither.
+    func wallPlayButton(coveredHeight: CGFloat, action: (() -> Void)?) -> some View {
+        overlayPreferenceValue(WallTintKey.self, alignment: .bottomTrailing) { tint in
+            if let action {
+                Button(action: action) {
+                    IconView("play.fill")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(tint.onAccent)
+                        .frame(width: 60, height: 60)
+                        .background(tint.accent, in: Circle())
+                        .contentShape(Circle())
+                }
+                .pressable()
+                .accessibilityLabel("shared.play")
+                .padding(.trailing, 24)
+                .padding(.bottom, 24 + coveredHeight)
+            }
+        }
+    }
+
     /// Keeps a full-screen page's header and the bar above it readable: the artwork behind them is
     /// darkened at the top of the page, and blurred once text scrolls under it.
     func wallHeaderShade(topInset: CGFloat, isScrolled: Bool) -> some View {

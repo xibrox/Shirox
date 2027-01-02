@@ -34,6 +34,10 @@ struct ModuleWebsiteButton: View {
     var moduleId: String?
     /// The trackers' pages, listed after the module's site.
     var trackers: [WebLink] = []
+    /// The show whose remembered module pages can be forgotten from here.
+    var mediaId: Int?
+    @ObservedObject private var aliases = ModuleSearchAliasManager.shared
+    @State private var confirmsForget = false
 
     @Environment(\.openURL) private var openURL
 
@@ -61,18 +65,34 @@ struct ModuleWebsiteButton: View {
     var body: some View {
         #if !os(tvOS)
         let links = links
-        if links.count == 1, let only = links.first {
+        let hasMatch = mediaId.map(aliases.hasMatch) ?? false
+        Group {
+        if links.count == 1, !hasMatch, let only = links.first {
             Button { openURL(only.url) } label: { label }
                 .accessibilityLabel("modules.open_on \(only.name)")
-        } else if !links.isEmpty {
+        } else if !links.isEmpty || hasMatch {
             Menu {
                 ForEach(links, id: \.url) { link in
                     Button { openURL(link.url) } label: {
                         Label("modules.open_on \(link.name)", icon: "safari")
                     }
                 }
+                if hasMatch {
+                    Button(role: .destructive) { confirmsForget = true } label: {
+                        Label("modules.forget_match", icon: "trash")
+                    }
+                }
             } label: { label }
                 .accessibilityLabel("modules.open_website")
+        }
+        }
+        .alert("modules.forget_match_question", isPresented: $confirmsForget) {
+            Button("modules.forget", role: .destructive) {
+                if let mediaId { aliases.forgetMatches(mediaId: mediaId) }
+            }
+            Button("common.cancel", role: .cancel) {}
+        } message: {
+            Text("modules.forget_match_note")
         }
         #endif
     }

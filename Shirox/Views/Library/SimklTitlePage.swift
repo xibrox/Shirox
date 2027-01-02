@@ -120,7 +120,7 @@ struct SimklTitlePage: View {
                 animeTitle: request.searchTitle,
                 episodeNumber: request.play.number,
                 seasonNumbering: request.play.seasonNumbering,
-                offersJellyfin: !request.download,
+                isDownload: request.download,
                 onDismiss: { picker = nil },
                 onStreamsLoaded: { streams, selected, showHref, count, episodeHref in
                     streamsLoaded(streams, selected: selected, request: request.play,

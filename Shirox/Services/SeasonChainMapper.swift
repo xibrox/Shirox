@@ -73,6 +73,41 @@ final class SeasonChainMapper {
                                                  siblings: siblings)
     }
 
+    /// An episode's place on a module page whose numbers start over with each season.
+    private struct Place {
+        let run: Int
+        let number: Int
+        let runLengths: [Int]
+    }
+
+    /// By episode link, for the pages read since the app opened.
+    /// shortcut: an episode resumed before its page is read again is tracked by its number alone;
+    /// save the places with Continue Watching if that turns out to matter.
+    @MainActor private var places: [String: Place] = [:]
+
+    /// Notes where each episode sits on a page with more than one season.
+    @MainActor func remember(_ episodes: [EpisodeLink]) {
+        let runs = ContinueWatchingManager.episodeRuns(episodes)
+        guard runs.count > 1 else { return }
+        let lengths = runs.map(\.count)
+        for (index, run) in runs.enumerated() {
+            for episode in run { places[episode.href] = Place(run: index, number: Int(episode.number), runLengths: lengths) }
+        }
+    }
+
+    /// Whether this episode is past the first season of a page listing several.
+    @MainActor func isInLaterSeason(_ href: String) -> Bool { (places[href]?.run ?? 0) > 0 }
+
+    /// The season an episode of such a page belongs to; nil on every other page.
+    @MainActor func entry(episodeHref: String?, anchorAniListID: Int?) async -> SeasonMapping? {
+        guard let episodeHref, let place = places[episodeHref], let anchorAniListID,
+              let tvdbId = IDMappingService.shared.tvdbId(forAnilistId: anchorAniListID) else { return nil }
+        let siblings = IDMappingService.shared.siblings(forTvdbId: tvdbId)
+        guard siblings.count > 1 else { return nil }
+        return SeasonChainMath.entry(run: place.run, number: place.number, runLengths: place.runLengths,
+                                     anchorAniListID: anchorAniListID, siblings: await withCounts(siblings))
+    }
+
     /// Returns the siblings with episodeCount populated from anira episode lists (cached).
     private func withCounts(_ siblings: [SiblingSeason]) async -> [SiblingSeason] {
         var out: [SiblingSeason] = []
