@@ -32,7 +32,7 @@
           "date": "2027-01-02",
           "localizedDescription": "Novels: the reader shows the pictures in a chapter, in their place in the text, while scrolling and while turning pages. Some modules leave pictures out, and their chapters still have none.\n\nPlayer: in the new player, pressing the middle of the picture pauses and plays, even with the controls hidden. If you prefer the buttons there as in the old player, turn on Play Buttons in the Middle in Settings > Player.",
           "downloadURL": "https://github.com/xibrox/Shirox/releases/download/latest/Shirox.ipa",
-          "size": 28634192,
+          "size": 28838458,
           "minOSVersion": "15.0"
         },
         {
