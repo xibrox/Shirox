@@ -13,6 +13,8 @@ struct AniListDetailView: View {
     let preloadedMedia: Media?
     var resumeEpisodeNumber: Int?
     var resumeWatchedSeconds: Double?
+    /// Presses Watch by itself once the page knows which episode is next.
+    var startsWatching = false
 
     @StateObject private var vm = AniListDetailViewModel()
     @EnvironmentObject private var moduleManager: ModuleManager
@@ -96,7 +98,9 @@ struct AniListDetailView: View {
         #endif
     }
 
-    init(mediaId: Int, preloadedMedia: Media? = nil, resumeEpisodeNumber: Int? = nil, resumeWatchedSeconds: Double? = nil) {
+    init(mediaId: Int, preloadedMedia: Media? = nil, resumeEpisodeNumber: Int? = nil, resumeWatchedSeconds: Double? = nil,
+         startsWatching: Bool = false) {
+        self.startsWatching = startsWatching
         self.mediaId = mediaId
         self.preloadedMedia = preloadedMedia
         self.resumeEpisodeNumber = resumeEpisodeNumber
@@ -459,6 +463,11 @@ struct AniListDetailView: View {
             }
             if auth.isLoggedIn || malAuth.isLoggedIn {
                 existingEntry = try? await activeProvider.fetchEntry(mediaId: mediaId)
+            }
+            // Once: the page appears again when the player closes. Left meanwhile, it stays quiet.
+            if startsWatching, !autoPlayOnLoad, !Task.isCancelled, let media = vm.media, (media.airedOrAnnouncedEpisodes ?? 0) > 0 {
+                autoPlayOnLoad = true
+                watch(media)
             }
             if malAuth.isLoggedIn, let idMal = vm.media?.idMal, vm.media?.provider == .anilist {
                 existingMALEntry = try? await MALProvider.shared.fetchEntry(mediaId: idMal)
@@ -1045,14 +1054,30 @@ struct AniListDetailView: View {
         media.airedOrAnnouncedEpisodes == 1 && media.status != "RELEASING"
     }
 
+    /// The episode Watch plays, with where it stopped if it was started.
+    private func nextToWatch(_ media: Media) -> (episode: Int, item: ContinueWatchingItem?) {
+        let item = continueWatchingItem(for: media)
+        let total = media.airedOrAnnouncedEpisodes ?? 0
+        let next = item?.episodeNumber ?? (existingEntry?.progress ?? 0) + 1
+        return (next > total && total > 0 ? 1 : next, item)
+    }
+
+    private func watch(_ media: Media) {
+        let (episode, item) = nextToWatch(media)
+        if playDownload(of: episode, media: media) { return }
+        if let item {
+            resumeWatching(item: item)
+        } else {
+            vm.watchEpisode(episode)
+        }
+    }
+
     @ViewBuilder
     /// - Parameter cinematic: a white capsule sized to its label, as the cinematic page has,
     ///   instead of a frosted one as wide as the row.
     private func watchButton(media: Media, cinematic: Bool = false) -> some View {
-        let item = continueWatchingItem(for: media)
+        let (nextEp, item) = nextToWatch(media)
         let total = media.airedOrAnnouncedEpisodes ?? 0
-        let rawNext = item?.episodeNumber ?? (existingEntry?.progress ?? 0) + 1
-        let nextEp = rawNext > total && total > 0 ? 1 : rawNext
         let continuing = item.map { !$0.streamUrl.isEmpty } ?? false
         let label = isSingleEpisode(media)
             ? (media.format == "MOVIE"
@@ -1061,15 +1086,7 @@ struct AniListDetailView: View {
             : continuing ? String(localized: "detail.continue_ep \(nextEp)") : String(localized: "detail.watch_ep \(nextEp)")
         let hasProgress = continueWatching.items.contains { $0.aniListID == media.id && $0.episodeNumber == nextEp }
 
-        Button {
-            if playDownload(of: nextEp, media: media) {
-                return
-            } else if let item {
-                resumeWatching(item: item)
-            } else {
-                vm.watchEpisode(nextEp)
-            }
-        } label: {
+        Button { watch(media) } label: {
             HStack(spacing: 10) {
                 IconView("play.fill")
                     .font(.system(size: 13, weight: .bold))

@@ -20,8 +20,12 @@ struct JellyfinItemLink<Label: View>: View {
     var playsFilms = false
     @ViewBuilder let label: () -> Label
 
+    static func opensPage(_ item: JellyfinItem, playsFilms: Bool) -> Bool {
+        item.type == "Series" || (item.type == "Movie" && !playsFilms)
+    }
+
     var body: some View {
-        if item.type == "Series" || (item.type == "Movie" && !playsFilms) {
+        if Self.opensPage(item, playsFilms: playsFilms) {
             NavigationLink { JellyfinTitlePage(title: item) } label: { label() }
         } else {
             Button { Task { await JellyfinPlaybackCoordinator.shared.play(item: item) } } label: { label() }

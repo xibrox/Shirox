@@ -36,6 +36,9 @@ struct SidewaysPager<ID: Hashable, Page: View>: View {
                     }
                     .frame(width: size.width, height: size.height)
                     .clipped()
+                    // Clipping only hides what sticks out. The artwork behind the page beside still
+                    // took the presses along this one's edge, where the play buttons are.
+                    .contentShape(Rectangle())
                     .id(id)
                 }
             }

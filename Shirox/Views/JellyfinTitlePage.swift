@@ -4,6 +4,9 @@ import SwiftUI
 /// show's episodes by season, and the synopsis. What's watched is kept on the server.
 struct JellyfinTitlePage: View {
     let title: JellyfinItem
+    /// Presses Watch by itself once the page knows which episode is next.
+    var startsWatching = false
+    @State private var hasStartedWatching = false
 
     @State private var seasons: [JellyfinItem] = []
     @State private var selectedSeason: JellyfinItem?
@@ -64,7 +67,13 @@ struct JellyfinTitlePage: View {
             .onReceive(NotificationCenter.default.publisher(for: JellyfinService.playbackStopped)) { _ in
                 Task { await refresh() }
             }
-            .task { if isFilm { await refresh() } else if seasons.isEmpty { await loadSeasons() } }
+            .task {
+                if isFilm { await refresh() } else if seasons.isEmpty { await loadSeasons() }
+                // Once: the page appears again when the player closes. Left meanwhile, it stays quiet.
+                guard startsWatching, !hasStartedWatching, !Task.isCancelled, let next else { return }
+                hasStartedWatching = true
+                play(next)
+            }
     }
 
     private var webURL: URL? {

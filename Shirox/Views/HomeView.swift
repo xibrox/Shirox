@@ -649,7 +649,7 @@ private struct FeaturedCarousel: View {
                                 }
 
                                 NavigationLink {
-                                    MediaDestination(media: currentMedia)
+                                    MediaDestination(media: currentMedia, startsWatching: true)
                                         .zoomingOut(of: "watch", in: watchZoom)
                                 } label: {
                                     HStack(spacing: 6) {
@@ -933,7 +933,7 @@ private struct MacFeaturedCarousel: View {
             }
 
             NavigationLink {
-                MediaDestination(media: media)
+                MediaDestination(media: media, startsWatching: true)
             } label: {
                 Label("home.watch", icon: "play.fill")
                     .font(.body.weight(.semibold))
@@ -1096,7 +1096,7 @@ private struct CinematicHome<Rows: View>: View {
 
                     HStack(spacing: 12) {
                         NavigationLink {
-                            MediaDestination(media: media)
+                            MediaDestination(media: media, startsWatching: true)
                         } label: {
                             HStack(spacing: 10) {
                                 IconView("play.fill")

@@ -9,6 +9,9 @@ struct SimklTitlePage: View {
     /// Shown while the catalog loads — a row's or search result's title and poster.
     let seedTitle: String
     let seedPosterURL: String?
+    /// Presses Watch by itself once the page knows which episode is next.
+    var startsWatching = false
+    @State private var hasStartedWatching = false
 
     @ObservedObject private var continueWatching = ContinueWatchingManager.shared
     #if !os(tvOS)
@@ -109,7 +112,13 @@ struct SimklTitlePage: View {
                 .environmentObject(ModuleManager.shared)
         }
         #endif
-        .task { await load() }
+        .task {
+            await load()
+            // Once: the page appears again when the player closes. Left meanwhile, it stays quiet.
+            guard startsWatching, !hasStartedWatching, !Task.isCancelled else { return }
+            hasStartedWatching = true
+            watch()
+        }
         .adaptiveSheet(item: $editing) { entry in
             SimklTitleEditSheet(entry: entry, kind: kind) { reloadEntry() }
                 .zoomingOut(of: "edit", in: editZoom)
@@ -478,21 +487,29 @@ struct SimklTitlePage: View {
         }
     }
 
+    /// The episode Watch plays, none for a movie, and whether it was started.
+    private var nextToWatch: (target: SimklEpisodeRef?, resuming: Bool) {
+        if kind == .movie { return (nil, resumeItem != nil) }
+        let target = SimklWatchTarget.episode(resume: resumeEpisode, watched: watched, episodes: episodes)
+        return (target, resumeEpisode != nil && resumeEpisode == target)
+    }
+
+    private func watch() {
+        let (target, resuming) = nextToWatch
+        if resuming, let resumeItem, !resumeItem.streamUrl.isEmpty {
+            ContinueWatchingResume.resume(resumeItem)
+        } else {
+            tap(target)
+        }
+    }
+
     /// As AniListDetailView.watchButton: a capsule that continues or starts the right episode.
     /// Continuing plays the saved stream from where it stopped, as Home's Continue Watching card
     /// does; it used to open the module picker for the episode afresh. Holding it offers what an
     /// episode row's menu does.
     private var watchButton: some View {
-        let target = kind == .movie ? nil : SimklWatchTarget.episode(resume: resumeEpisode, watched: watched, episodes: episodes)
-        let resuming = kind == .movie ? resumeItem != nil : (resumeEpisode != nil && resumeEpisode == target)
-        let resumable = resuming ? resumeItem.flatMap { $0.streamUrl.isEmpty ? nil : $0 } : nil
-        return Button {
-            if let resumable {
-                ContinueWatchingResume.resume(resumable)
-            } else {
-                tap(target)
-            }
-        } label: {
+        let (target, resuming) = nextToWatch
+        return Button(action: watch) {
             HStack(spacing: 10) {
                 IconView("play.fill").font(.system(size: 13, weight: .bold))
                 Text(SimklWatchTarget.label(kind: kind, episode: target, resuming: resuming))

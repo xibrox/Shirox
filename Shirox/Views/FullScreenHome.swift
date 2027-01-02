@@ -144,6 +144,7 @@ struct FullScreenHome: View {
                                            isFirst: page.id == section.pages.first?.id, isLast: page.id == section.pages.last?.id)
                     }
                     .frame(width: size.width, height: size.height)
+                    .overlay(alignment: .bottomTrailing) { playLink(for: page, insets: insets) }
                 }
             }
             .background {
@@ -183,10 +184,39 @@ struct FullScreenHome: View {
                 .buttonStyle(FullScreenPageStyle())
         case .jellyfin(let item):
             // One stopped halfway goes on; a film just added opens its page.
-            JellyfinItemLink(item: item, playsFilms: (item.userData?.playedPercentage ?? 0) > 1, label: label)
+            JellyfinItemLink(item: item, playsFilms: Self.isStarted(item), label: label)
                 .buttonStyle(FullScreenPageStyle())
         }
     }
+
+    /// Over the play button a page draws: it opens the title and starts watching, where the rest of
+    /// the page only opens it. One to go on with plays wherever it's pressed.
+    @ViewBuilder
+    private func playLink(for page: Page, insets: EdgeInsets) -> some View {
+        switch page {
+        case .media(let media):
+            playLink(insets: insets) { MediaDestination(media: media, startsWatching: true) }
+        case .jellyfin(let item) where JellyfinItemLink<EmptyView>.opensPage(item, playsFilms: Self.isStarted(item)):
+            playLink(insets: insets) { JellyfinTitlePage(title: item, startsWatching: true) }
+        case .watching, .reading, .jellyfin:
+            EmptyView()
+        }
+    }
+
+    private func playLink(insets: EdgeInsets, @ViewBuilder to destination: () -> some View) -> some View {
+        let size = FullScreenHomePage.playSize(isWide: isWide)
+        let padding = FullScreenHomePage.playPadding(isWide: isWide)
+        return NavigationLink(destination: destination) {
+            Color.clear.frame(width: size, height: size).contentShape(Circle())
+        }
+        .buttonStyle(FullScreenPageStyle())
+        .clipShape(Circle())
+        .accessibilityLabel("shared.play")
+        .padding(.trailing, padding.trailing)
+        .padding(.bottom, insets.bottom + padding.bottom)
+    }
+
+    private static func isStarted(_ item: JellyfinItem) -> Bool { (item.userData?.playedPercentage ?? 0) > 1 }
 
     // MARK: Top
 
@@ -265,6 +295,12 @@ private struct FullScreenHomePage: View {
     let isFirst: Bool
     let isLast: Bool
 
+    /// Where the play button is, for the link over it.
+    static func playSize(isWide: Bool) -> CGFloat { isWide ? 88 : 64 }
+    static func playPadding(isWide: Bool) -> (trailing: CGFloat, bottom: CGFloat) {
+        isWide ? (CinematicMetrics.margin, 36) : (22, 20)
+    }
+
     @State private var tint = ArtworkTint.neutral
     /// Read so that picking another colour in Settings redraws the page behind it.
     @AppStorage(AppTint.key) private var appTint = AppTint.monochrome.rawValue
@@ -282,8 +318,8 @@ private struct FullScreenHomePage: View {
                 .fillsOverscroll(size: size, top: isFirst, bottom: isLast ? size.height : nil)
             details
                 .padding(.leading, (isWide ? CinematicMetrics.margin : 24) + insets.leading)
-                .padding(.trailing, isWide ? CinematicMetrics.margin : 22)
-                .padding(.bottom, insets.bottom + (isWide ? 36 : 20))
+                .padding(.trailing, Self.playPadding(isWide: isWide).trailing)
+                .padding(.bottom, insets.bottom + Self.playPadding(isWide: isWide).bottom)
         }
         .contentShape(Rectangle())
     }
@@ -337,7 +373,7 @@ private struct FullScreenHomePage: View {
                     }
                 }
                 .foregroundStyle(tint.onAccent)
-                .frame(width: isWide ? 88 : 64, height: isWide ? 88 : 64)
+                .frame(width: Self.playSize(isWide: isWide), height: Self.playSize(isWide: isWide))
                 .background(tint.accent, in: Circle())
                 .accessibilityHidden(true)
             }
@@ -475,6 +511,8 @@ struct ArtworkGround: View {
             .overlay(Color.black.opacity(0.5))
             .animation(.easeInOut(duration: 0.4), value: imageURL)
             .ignoresSafeArea()
+            // The picture is wider than the screen; what's cut off still took presses.
+            .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
 }
