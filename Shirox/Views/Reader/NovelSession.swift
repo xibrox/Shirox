@@ -1,5 +1,6 @@
 #if !os(tvOS)
 import Combine
+import Kingfisher
 import SwiftUI
 
 /// One novel being read: the chapter open, its text and how far in the reading is. The iOS reader
@@ -10,6 +11,8 @@ final class NovelSession: ObservableObject {
     let context: ReaderContext
     @Published private(set) var chapterIndex: Int
     @Published private(set) var paragraphs: [[NovelRun]] = []
+    /// The chapter's pictures as they load; an empty one couldn't be.
+    @Published private(set) var images: [URL: PlatformImage] = [:]
     @Published private(set) var isLoading = true
     @Published private(set) var errorText: String?
     @Published private var attempt = 0
@@ -23,6 +26,8 @@ final class NovelSession: ObservableObject {
     }
     /// The first character on screen. It stays the same place when the font, size or mode changes.
     var position = 0
+    /// How far down its line the screen starts, which for a picture can be most of a screen.
+    var lineOffset: CGFloat = 0
     /// Off while new text is set in type and brought to its place: until then the view is at its
     /// top, or its end when empty, and neither is where the reader is.
     var isPlaced = false
@@ -37,6 +42,8 @@ final class NovelSession: ObservableObject {
     private var resume: Double?
     private var markedRead: Set<Int> = []
     private var saveTask: Task<Void, Never>?
+    private var arrived: [URL: PlatformImage] = [:]
+    private var showTask: Task<Void, Never>?
 
     init(context: ReaderContext) {
         self.context = context
@@ -56,12 +63,16 @@ final class NovelSession: ObservableObject {
         guard let chapter, !chapter.displayName.contains(chapter.label) else { return nil }
         return String(localized: "shared.chapter \(chapter.label)")
     }
-    var sample: (title: String, body: [[NovelRun]]) { (title, Array(paragraphs.prefix(3))) }
+    var sample: (title: String, body: [[NovelRun]]) { (title, Array(paragraphs.filter { $0.first?.image == nil }.prefix(3))) }
 
     func load() async {
         isLoading = true
         errorText = nil
         paragraphs = []
+        showTask?.cancel()
+        showTask = nil
+        arrived = [:]
+        images = [:]
         percent = 0
         position = 0
         length = 0
@@ -70,18 +81,56 @@ final class NovelSession: ObservableObject {
             isLoading = false
             return
         }
+        var page: URL?
         do {
             let html = try await CloudflareBypassManager.shared.pastWall {
                 try await JSEngine.shared.novelText(url: chapter.href)
             }
             guard !Task.isCancelled else { return }
-            paragraphs = NovelHTML.paragraphs(from: html)
+            page = ModuleDefinition.webURL(forHref: chapter.href, baseUrl: ModuleManager.shared.modules.first { $0.id == context.moduleId }?.baseUrl)
+            paragraphs = NovelHTML.paragraphs(from: html, page: page)
             if paragraphs.isEmpty { errorText = String(localized: "reader.no_text_found") }
         } catch {
             guard !Task.isCancelled else { return }
             errorText = error.localizedDescription
         }
         isLoading = false
+        await loadImages(from: page)
+    }
+
+    /// The text is there to read meanwhile.
+    private func loadImages(from page: URL?) async {
+        let origin = page.flatMap { page in page.host.map { "\(page.scheme ?? "https")://\($0)/" } } ?? ""
+        await withTaskGroup(of: Void.self) { group in
+            for url in Set(paragraphs.joined().compactMap(\.image)) {
+                group.addTask { await self.loadImage(url, referer: origin) }
+            }
+        }
+    }
+
+    private func loadImage(_ url: URL, referer: String) async {
+        let options: KingfisherOptionsInfo = [
+            .requestModifier(KingfisherImageCache.modifier(for: url, referer: referer)),
+            // Sharp on any screen, without a scan's full size in memory.
+            .processor(DownsamplingImageProcessor(size: CGSize(width: 2_000, height: 2_000))),
+            .scaleFactor(1), .backgroundDecode, .cacheOriginalImage
+        ]
+        let source = KingfisherImageCache.source(for: url, cacheKey: url.absoluteString)
+        let image: PlatformImage? = await withCheckedContinuation { continuation in
+            KingfisherManager.shared.retrieveImage(with: source, options: options) {
+                continuation.resume(returning: try? $0.get().image)
+            }
+        }
+        guard !Task.isCancelled else { return }
+        arrived[url] = image ?? PlatformImage()
+        // Together with the others of the moment: each time the whole chapter is set in type again.
+        guard showTask == nil else { return }
+        showTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled, let self else { return }
+            images = arrived
+            showTask = nil
+        }
     }
 
     func retry() { attempt += 1 }
@@ -104,6 +153,7 @@ final class NovelSession: ObservableObject {
         self.length = length
         guard let resume else { return }
         position = Int((resume * Double(length)).rounded())
+        lineOffset = 0
         self.resume = nil
     }
 

@@ -92256,6 +92256,182 @@
         }
       }
     },
+    "settings.player_middle_buttons" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiedergabetasten in der Mitte"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play Buttons in the Middle"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Botones de reproducción en el centro"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boutons de lecture au centre"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tombol Putar di Tengah"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsanti di riproduzione al centro"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再生ボタンを中央に表示"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przyciski odtwarzania na środku"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Botões de reprodução no centro"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кнопки воспроизведения по центру"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ปุ่มเล่นตรงกลาง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oynatma Düğmeleri Ortada"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nút phát ở giữa"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放按钮居中"
+          }
+        }
+      }
+    },
+    "settings.player_middle_note" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt die Tasten zum Abspielen und Springen in der Bildmitte, wie im alten Player. Auf die Mitte zu tippen pausiert in jedem Fall."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows the play and skip buttons in the middle of the picture, as in the old player. Pressing the middle pauses either way."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra los botones de reproducir y saltar en el centro de la imagen, como en el reproductor anterior. Tocar el centro pausa en ambos casos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiche les boutons de lecture et de saut au centre de l’image, comme dans l’ancien lecteur. Toucher le centre met en pause dans tous les cas."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menampilkan tombol putar dan lompat di tengah gambar, seperti di pemutar lama. Mengetuk bagian tengah tetap menjeda video."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra i pulsanti di riproduzione e salto al centro dell’immagine, come nel vecchio player. Toccare il centro mette in pausa in ogni caso."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前のプレーヤーのように、再生とスキップのボタンを映像の中央に表示します。どちらの場合も、中央をタップすると一時停止します。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokazuje przyciski odtwarzania i przewijania na środku obrazu, tak jak w starym odtwarzaczu. Dotknięcie środka wstrzymuje wideo w obu przypadkach."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra os botões de reproduzir e pular no centro da imagem, como no player antigo. Tocar no centro pausa de qualquer forma."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывает кнопки воспроизведения и перемотки в центре изображения, как в старом плеере. Нажатие в центре ставит на паузу в любом случае."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "แสดงปุ่มเล่นและปุ่มข้ามตรงกลางภาพ เหมือนในเครื่องเล่นเดิม ไม่ว่าเปิดหรือปิด การแตะตรงกลางจะหยุดชั่วคราวเสมอ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oynatma ve atlama düğmelerini eski oynatıcıdaki gibi görüntünün ortasında gösterir. Ortaya dokunmak her iki durumda da duraklatır."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiển thị nút phát và nút tua ở giữa hình, giống như trình phát cũ. Dù bật hay tắt, chạm vào giữa vẫn tạm dừng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "像旧版播放器一样，在画面中间显示播放和跳转按钮。无论是否开启，点按中间都会暂停。"
+          }
+        }
+      }
+    },
     "settings.points %lld" : {
       "comment" : "SettingsView",
       "localizations" : {

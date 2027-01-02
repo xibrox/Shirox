@@ -101,7 +101,7 @@ extension NovelSession {
         }
         let glyph = textView.layoutManager.glyphIndexForCharacter(at: min(position, textView.textStorage.length - 1))
         let line = textView.layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-        textView.setContentOffset(CGPoint(x: 0, y: min(max(line.minY, 0), maxOffset)), animated: false)
+        textView.setContentOffset(CGPoint(x: 0, y: min(max(line.minY + min(lineOffset, line.height - 1), 0), maxOffset)), animated: false)
     }
 
     func recordPosition() {
@@ -110,6 +110,7 @@ extension NovelSession {
         let point = CGPoint(x: 1, y: max(0, textView.contentOffset.y) + 1)
         let glyph = textView.layoutManager.glyphIndex(for: point, in: textView.textContainer)
         position = textView.contentOffset.y <= 1 ? 0 : textView.layoutManager.characterIndexForGlyph(at: glyph)
+        lineOffset = max(0, textView.contentOffset.y - textView.layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY)
     }
 }
 
@@ -289,6 +290,7 @@ struct NovelReaderView: View {
         let size: CGSize
         let paged: Bool
         let paragraphs: Int
+        let images: Int
         let chapter: Int
     }
 
@@ -303,7 +305,8 @@ struct NovelReaderView: View {
             let pageSize = CGSize(width: size.width - insets.left - insets.right,
                                   height: size.height - insets.top - insets.bottom)
             let key = LayoutKey(prefs: prefs, size: pageSize, paged: mode != .vertical,
-                                paragraphs: session.paragraphs.count, chapter: session.chapterIndex)
+                                paragraphs: session.paragraphs.count, images: session.images.count,
+                                chapter: session.chapterIndex)
 
             screen(insets: insets)
                 .task(id: key) { layOut(pageSize: pageSize) }
@@ -329,6 +332,10 @@ struct NovelReaderView: View {
         }
         .onChangeOf(modeRaw) { _ in
             stopAutoScroll()
+        }
+        .onChangeOf(session.images.count) { _ in
+            // Mid-scroll too: the text is set again and brought back to its place.
+            if mode == .vertical { session.recordPosition() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             // A swipe-away kill runs nothing later.
@@ -738,7 +745,8 @@ struct NovelReaderView: View {
 
     private func layOut(pageSize: CGSize) {
         guard !session.paragraphs.isEmpty else { return }
-        let text = NovelTypesetter.document(label: session.label, title: session.title, body: session.paragraphs, prefs: prefs)
+        let text = NovelTypesetter.document(label: session.label, title: session.title, body: session.paragraphs, prefs: prefs,
+                                            images: session.images, imageHeight: pageSize.height)
         session.place(inLength: text.length)
         document = text
         guard mode != .vertical else {

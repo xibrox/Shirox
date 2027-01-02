@@ -909,7 +909,7 @@ struct MacReaderPage: View {
     var body: some View {
         if let url = URL(string: urlString) {
             KFImage(source: KingfisherImageCache.source(for: url, cacheKey: urlString))
-                .requestModifier(Self.modifier(for: url, referer: referer))
+                .requestModifier(KingfisherImageCache.modifier(for: url, referer: referer))
                 .onSuccess { _ in failures = 0 }
                 .onFailure { _ in retryOrFail() }
                 .placeholder {
@@ -988,18 +988,6 @@ struct MacReaderPage: View {
         }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([image])
-    }
-
-    static func modifier(for url: URL, referer: String) -> AnyModifier {
-        let cookie = url.host.flatMap { CloudflareBypassManager.shared.fullCookieHeader(for: $0) }
-        let userAgent = url.host.flatMap { CloudflareBypassManager.shared.bypassUserAgent(for: $0) }
-        let headers = KingfisherImageCache.headers(for: url, cookieHeader: cookie, bypassUserAgent: userAgent,
-                                                   refererOverride: referer)
-        return AnyModifier { request in
-            var request = request
-            for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
-            return request
-        }
     }
 }
 #endif

@@ -211,17 +211,20 @@ struct NovelRun {
     var text: String
     var bold: Bool
     var italic: Bool
+    /// A picture, alone in its paragraph; `text` is its description then.
+    var image: URL?
 }
 
-/// Turns a module's HTML into paragraphs of plain and emphasised text. Nothing is executed
-/// and nothing is fetched: every tag other than breaks and emphasis is dropped.
+/// Turns a module's HTML into paragraphs of plain and emphasised text, and pictures. Nothing is
+/// executed and nothing is fetched here: every tag other than breaks, emphasis and pictures is dropped.
 enum NovelHTML {
-    static func paragraphs(from html: String) -> [[NovelRun]] {
+    /// `page` is the chapter's own address, for pictures with a relative one.
+    static func paragraphs(from html: String, page: URL? = nil) -> [[NovelRun]] {
         var source = html
-        for pattern in ["(?is)<(script|style|head)[^>]*>.*?</\\1>", "(?s)<!--.*?-->"] {
+        for pattern in ["(?is)<(script|style|head|noscript)[^>]*>.*?</\\1>", "(?s)<!--.*?-->"] {
             source = source.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
         }
-        let isHTML = source.range(of: "(?i)<(p|br|div)[ />]", options: .regularExpression) != nil
+        let isHTML = source.range(of: "(?i)<(p|br|div|img)[ />]", options: .regularExpression) != nil
         if isHTML {
             // In HTML a newline is only white space.
             source = source.replacingOccurrences(of: "[ \\r\\n\\t]+", with: " ", options: .regularExpression)
@@ -266,13 +269,19 @@ enum NovelHTML {
                 rest = rest[open...]
                 break
             }
-            var tag = rest[rest.index(after: open)..<close].lowercased()
+            let raw = String(rest[rest.index(after: open)..<close])
+            var tag = raw.lowercased()
             let closing = tag.hasPrefix("/")
             if closing { tag.removeFirst() }
             let name = String(tag.prefix(while: { $0.isLetter || $0.isNumber }))
             switch name {
             case "p", "br", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "hr", "tr":
                 endLine()
+            case "img":
+                if let url = imageURL(in: raw, page: page) {
+                    endLine()
+                    result.append([NovelRun(text: attribute("alt", of: raw) ?? "", bold: false, italic: false, image: url)])
+                }
             case "b", "strong":
                 bold = max(0, bold + (closing ? -1 : 1))
             case "i", "em":
@@ -285,6 +294,25 @@ enum NovelHTML {
         add(rest)
         endLine()
         return result
+    }
+
+    /// Pages that load pictures late keep the real address aside, with a stand-in in `src`.
+    private static func imageURL(in tag: String, page: URL?) -> URL? {
+        for name in ["data-src", "data-lazy-src", "data-original", "src"] {
+            if let address = attribute(name, of: tag)?.trimmingCharacters(in: .whitespacesAndNewlines), !address.isEmpty,
+               let url = URL(string: address, relativeTo: page)?.absoluteURL,
+               ["http", "https", "data"].contains(url.scheme?.lowercased()) {
+                return url
+            }
+        }
+        return nil
+    }
+
+    private static func attribute(_ name: String, of tag: String) -> String? {
+        let pattern = "(?i)\\s\(name)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'>]+))"
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: tag, range: NSRange(tag.startIndex..., in: tag)) else { return nil }
+        return (1...3).lazy.compactMap { Range(match.range(at: $0), in: tag) }.first.map { decode(String(tag[$0])) }
     }
 
     // shortcut: the names novels use, not all of HTML's; add one when a chapter shows it raw.
@@ -325,8 +353,29 @@ enum NovelHTML {
     }
 }
 
+/// A chapter's picture: as wide as the text at most, and never taller than a page, which it
+/// couldn't be put on.
+final class NovelImageAttachment: NSTextAttachment {
+    var maxHeight = CGFloat.infinity
+    /// nil until it has loaded, with about a book page's room kept for it; empty when it couldn't be.
+    var picture: PlatformImage? {
+        // Without an image at all it draws a sheet of paper.
+        didSet { image = picture ?? PlatformImage() }
+    }
+
+    override func attachmentBounds(for textContainer: NSTextContainer?, proposedLineFragment lineFrag: CGRect,
+                                   glyphPosition position: CGPoint, characterIndex charIndex: Int) -> CGRect {
+        let size = picture?.size ?? CGSize(width: lineFrag.width, height: lineFrag.width * 1.4)
+        guard size.width > 0, size.height > 0 else { return .zero }
+        let scale = min(1, lineFrag.width / size.width, maxHeight / size.height)
+        return CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale)
+    }
+}
+
 enum NovelTypesetter {
-    static func document(label: String?, title: String, body: [[NovelRun]], prefs: NovelPrefs) -> NSAttributedString {
+    /// `images` are those loaded so far.
+    static func document(label: String?, title: String, body: [[NovelRun]], prefs: NovelPrefs,
+                         images: [URL: PlatformImage] = [:], imageHeight: CGFloat = .infinity) -> NSAttributedString {
         let font = NovelFont.named(prefs.font)
         let size = prefs.pointSize
         let color = prefs.theme.foreground
@@ -361,6 +410,21 @@ enum NovelTypesetter {
                               after: size * CGFloat(prefs.spacing.paragraph))
         for (index, runs) in body.enumerated() {
             for run in runs {
+                if let url = run.image {
+                    let attachment = NovelImageAttachment()
+                    attachment.maxHeight = imageHeight
+                    attachment.picture = images[url]
+                    #if !os(macOS)
+                    attachment.accessibilityLabel = run.text
+                    #endif
+                    let picture = NSMutableAttributedString(attachment: attachment)
+                    picture.addAttributes([
+                        .font: font.font(size: size),
+                        .paragraphStyle: style(fontSize: size, alignment: .center, indent: 0, after: size)
+                    ], range: NSRange(location: 0, length: picture.length))
+                    output.append(picture)
+                    continue
+                }
                 output.append(NSAttributedString(string: run.text, attributes: [
                     .font: font.font(size: size, bold: run.bold, italic: run.italic),
                     .foregroundColor: color,

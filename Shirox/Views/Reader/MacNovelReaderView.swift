@@ -29,6 +29,7 @@ struct MacNovelReaderView: View {
     private struct LayoutKey: Equatable {
         let prefs: NovelPrefs
         let paragraphs: Int
+        let images: Int
         let chapter: Int
     }
 
@@ -51,10 +52,11 @@ struct MacNovelReaderView: View {
         .ignoresSafeArea()
         .background(coverProbe)
         .task(id: session.loadID) { await session.load() }
-        .task(id: LayoutKey(prefs: prefs, paragraphs: session.paragraphs.count, chapter: session.chapterIndex)) {
+        .task(id: LayoutKey(prefs: prefs, paragraphs: session.paragraphs.count, images: session.images.count, chapter: session.chapterIndex)) {
             guard !session.paragraphs.isEmpty else { return }
             session.recordPosition()
-            let text = NovelTypesetter.document(label: session.label, title: session.title, body: session.paragraphs, prefs: prefs)
+            let text = NovelTypesetter.document(label: session.label, title: session.title, body: session.paragraphs, prefs: prefs,
+                                                images: session.images)
             session.place(inLength: text.length)
             document = text
         }
@@ -344,7 +346,8 @@ extension NovelSession {
         // Grown from an empty view it can end up a few points off the top.
         textView.setFrameOrigin(.zero)
         let glyph = layout.glyphIndexForCharacter(at: min(position, length - 1))
-        scroll(to: position > 0 ? layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY : 0)
+        let line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        scroll(to: position > 0 ? line.minY + min(lineOffset, line.height - 1) : 0)
     }
 
     func recordPosition() {
@@ -353,6 +356,7 @@ extension NovelSession {
         // The reading line sits one inset down the window, clear of the bar.
         let glyph = layout.glyphIndex(for: NSPoint(x: 1, y: max(0, clip.bounds.origin.y) + 1), in: container)
         position = clip.bounds.origin.y <= 1 ? 0 : layout.characterIndexForGlyph(at: glyph)
+        lineOffset = max(0, clip.bounds.origin.y - layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY)
     }
 }
 

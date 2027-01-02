@@ -9,6 +9,8 @@ struct PlayerFullScreenControls {
     var onBackward: () -> Void
     var onPlayPause: () -> Void
     var onForward: () -> Void
+    /// The play buttons are in the middle of the picture instead.
+    var buttonsInMiddle = false
     /// The quality picked by hand; nil on Auto.
     var qualityLabel: String?
     /// Pressing the title opens Video Details; nil when there are none.
@@ -50,8 +52,10 @@ extension PlayerBottomBar {
             HStack {
                 jumpButton
                 Spacer(minLength: 0)
-                transport(controls, playSize: 76, iconSize: 30, spacing: 34)
-                Spacer(minLength: 0)
+                if !controls.buttonsInMiddle {
+                    transport(controls, playSize: 76, iconSize: 30, spacing: 34)
+                    Spacer(minLength: 0)
+                }
                 nextButton(showsText: false)
             }
             ScrollView(.horizontal, showsIndicators: false) { words(controls, spacing: 22) }
@@ -64,7 +68,9 @@ extension PlayerBottomBar {
             HStack(alignment: .bottom, spacing: 24) {
                 pressableTitle(controls, size: 34)
                 Spacer(minLength: 0)
-                transport(controls, playSize: 64, iconSize: 27, spacing: 24)
+                if !controls.buttonsInMiddle {
+                    transport(controls, playSize: 64, iconSize: 27, spacing: 24)
+                }
             }
             slider(controls, timesBesideLine: true)
             HStack(spacing: 24) {

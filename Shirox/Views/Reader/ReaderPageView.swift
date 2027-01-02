@@ -25,21 +25,11 @@ struct ReaderPageView: View {
     /// manga pages are often 2-3x larger than needed, and decoding them
     /// full-size on the main thread stutters fast/auto scrolling.
     static func imageOptions(referer: String, for url: URL) -> KingfisherOptionsInfo {
-        let cookieHeader = url.host.flatMap { CloudflareBypassManager.shared.fullCookieHeader(for: $0) }
-        let bypassUA = url.host.flatMap { CloudflareBypassManager.shared.bypassUserAgent(for: $0) }
-        let reqHeaders = KingfisherImageCache.headers(
-            for: url, cookieHeader: cookieHeader, bypassUserAgent: bypassUA,
-            refererOverride: referer)
-        let modifier = AnyModifier { request in
-            var mutable = request
-            for (key, value) in reqHeaders { mutable.setValue(value, forHTTPHeaderField: key) }
-            return mutable
-        }
         let screen = UIScreen.main.bounds
         // Generous height headroom so tall webtoon strips keep their detail.
         let target = CGSize(width: screen.width, height: screen.width * 6)
         return [
-            .requestModifier(modifier),
+            .requestModifier(KingfisherImageCache.modifier(for: url, referer: referer)),
             .processor(DownsamplingImageProcessor(size: target)),
             .scaleFactor(UIScreen.main.scale),
             .backgroundDecode,

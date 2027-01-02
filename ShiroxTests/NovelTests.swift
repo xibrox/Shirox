@@ -66,7 +66,40 @@ final class NovelTests: XCTestCase {
         XCTAssertEqual(runs.filter(\.bold).map(\.text), ["c"])
     }
 
+    func testPicturesKeepTheirPlaceAndRealAddress() {
+        let html = #"<p>One<img alt="A &amp; B" src="data:image/gif;base64,R0" data-src='/i/1.jpg?a=1&amp;b=2'>two</p><noscript><img src="x.jpg"></noscript><img src=https://c.example/2.png><img src="javascript:x()"><img>"#
+        let found = NovelHTML.paragraphs(from: html, page: URL(string: "https://a.example/novel/5"))
+        XCTAssertEqual(found.map { $0[0].image?.absoluteString ?? $0[0].text },
+                       ["One", "https://a.example/i/1.jpg?a=1&b=2", "two", "https://c.example/2.png"])
+        XCTAssertEqual(found[1][0].text, "A & B")
+    }
+
     // MARK: Pages
+
+    func testAPictureFitsItsPageAndTakesOneCharacter() throws {
+        let urls = try (0..<4).map { try XCTUnwrap(URL(string: "https://a.example/\($0)")) }
+        func image(_ width: CGFloat, _ height: CGFloat) -> UIImage {
+            UIGraphicsBeginImageContextWithOptions(CGSize(width: width, height: height), true, 1)
+            defer { UIGraphicsEndImageContext() }
+            return UIGraphicsGetImageFromCurrentImageContext() ?? UIImage()
+        }
+        // Wide, far taller than a page, one that couldn't be loaded, and one on its way.
+        let images = [urls[0]: image(1_000, 500), urls[1]: image(300, 5_000), urls[2]: UIImage()]
+        let body = urls.flatMap { [[NovelRun(text: "", bold: false, italic: false, image: $0)], [NovelRun(text: "After", bold: false, italic: false)]] } // i18n-ignore: test fixture
+        let size = CGSize(width: 340, height: 600)
+        let text = NovelTypesetter.document(label: nil, title: "T", body: body, prefs: NovelPrefs(), images: images, imageHeight: size.height)
+        XCTAssertEqual(text.length, NovelTypesetter.document(label: nil, title: "T", body: body, prefs: NovelPrefs()).length)
+        let pages = NovelTypesetter.pages(of: text, size: size)
+        XCTAssertEqual(pages.last.map(NSMaxRange), text.length)
+        var sizes: [CGSize] = []
+        text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, _, _ in
+            guard let attachment = value as? NovelImageAttachment else { return }
+            let bounds = attachment.attachmentBounds(for: nil, proposedLineFragment: CGRect(origin: .zero, size: size),
+                                                     glyphPosition: .zero, characterIndex: 0)
+            sizes.append(CGSize(width: bounds.width.rounded(), height: bounds.height.rounded()))
+        }
+        XCTAssertEqual(sizes, [CGSize(width: 340, height: 170), CGSize(width: 36, height: 600), .zero, CGSize(width: 340, height: 476)])
+    }
 
     func testPagesHoldTheWholeChapterOnce() {
         let body = (0..<120).map { [NovelRun(text: "Paragraph \($0) 猫 " + String(repeating: "word ", count: 40), bold: false, italic: false)] } // i18n-ignore: test fixture

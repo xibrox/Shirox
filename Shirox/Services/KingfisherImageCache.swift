@@ -64,4 +64,18 @@ enum KingfisherImageCache {
         }
         return h
     }
+
+    /// Puts ``headers(for:cookieHeader:bypassUserAgent:refererOverride:)`` on a page's or a
+    /// chapter picture's request, with any Cloudflare clearance its host has.
+    @MainActor static func modifier(for url: URL, referer: String) -> AnyModifier {
+        let headers = Self.headers(for: url,
+                                   cookieHeader: url.host.flatMap { CloudflareBypassManager.shared.fullCookieHeader(for: $0) },
+                                   bypassUserAgent: url.host.flatMap { CloudflareBypassManager.shared.bypassUserAgent(for: $0) },
+                                   refererOverride: referer)
+        return AnyModifier { request in
+            var request = request
+            for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+            return request
+        }
+    }
 }

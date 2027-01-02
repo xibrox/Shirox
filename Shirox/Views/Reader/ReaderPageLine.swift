@@ -130,7 +130,7 @@ private struct ReaderPageThumbnail: View {
     private func load() async {
         guard let url = URL(string: urlString) else { return }
         #if os(macOS)
-        let options: KingfisherOptionsInfo = [.requestModifier(MacReaderPage.modifier(for: url, referer: referer))]
+        let options: KingfisherOptionsInfo = [.requestModifier(KingfisherImageCache.modifier(for: url, referer: referer))]
         #else
         let options = ReaderPageView.imageOptions(referer: referer, for: url)
         #endif

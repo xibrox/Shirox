@@ -15,6 +15,8 @@ enum DetailLayoutSetting {
     static let fullScreenWideKey = "fullScreenLayoutWide"
     /// The player's own switch, apart from the pages'.
     static let fullScreenPlayerKey = "fullScreenPlayer"
+    /// The new player's play and skip buttons in the middle of the picture, as the old one has them.
+    static let playerMiddleButtonsKey = "playerMiddleButtons"
     /// Everywhere but on a TV, whose player is worked with a remote.
     static var offersNewPlayer: Bool {
         #if os(tvOS)

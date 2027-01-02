@@ -943,6 +943,7 @@ struct PlayerSettingsView: View {
     @AppStorage("forceLandscape") private var forceLandscape = false
     @AppStorage("autoRotateForcedLandscape") private var autoRotateForcedLandscape = false
     @AppStorage(DetailLayoutSetting.fullScreenPlayerKey) private var fullScreenPlayer = true
+    @AppStorage(DetailLayoutSetting.playerMiddleButtonsKey) private var middleButtons = false
     @AppStorage("playerLiquidGlass") private var playerLiquidGlass = true
     @AppStorage("playerEngine") private var playerEngine = PlaybackEngineKind.native.rawValue
     @AppStorage("preferredQuality") private var preferredQuality: String = "auto"
@@ -969,6 +970,15 @@ struct PlayerSettingsView: View {
                         .switchTint()
                 } footer: {
                     Text("settings.new_player_design_note")
+                }
+
+                if fullScreenPlayer {
+                    Section {
+                        Toggle("settings.player_middle_buttons", isOn: $middleButtons)
+                            .switchTint()
+                    } footer: {
+                        Text("settings.player_middle_note")
+                    }
                 }
             }
 

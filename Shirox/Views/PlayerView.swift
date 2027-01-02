@@ -209,6 +209,7 @@ struct PlayerView: View {
     @AppStorage("watchedPercentage") private var watchedPercentage: Double = 90
     @AppStorage("playerLiquidGlass") private var playerLiquidGlass = true
     @AppStorage(DetailLayoutSetting.fullScreenPlayerKey) private var fullScreenPlayer = true
+    @AppStorage(DetailLayoutSetting.playerMiddleButtonsKey) private var middleButtons = false
     /// The cover's colours, for the full-screen design.
     @State private var artworkTint = ArtworkTint.neutral
     @AppStorage("speedBoostTolerance") private var speedBoostTolerance: Int = 10
@@ -298,6 +299,8 @@ struct PlayerView: View {
     private var usesFullScreenDesign: Bool {
         fullScreenPlayer && DetailLayoutSetting.offersNewPlayer && !macPictureInPicture
     }
+
+    private var showsMiddleButtons: Bool { !usesFullScreenDesign || middleButtons }
 
     /// Held upright, the picture sits above the middle, clear of the controls. A Mac's window
     /// has the shape its user gave it.
@@ -475,9 +478,10 @@ struct PlayerView: View {
                     .allowsHitTesting(showControls)
             }
 
-            // The full-screen design has nothing in the middle to press.
-            if !isLocked && controlsEnabled && !castManager.isConnected && !usesFullScreenDesign {
-                playPauseButtonView
+            // Pressing the middle plays and pauses, whether a button shows there or not. Casting,
+            // the full-screen design keeps the middle free.
+            if !isLocked && controlsEnabled && !castManager.isConnected {
+                inMiddleOfPicture(playPauseButtonView)
             }
 
             if showVideoInfo, !isLocked, let engine, !castManager.isConnected {
@@ -1405,8 +1409,8 @@ struct PlayerView: View {
                 }
                 .padding(.horizontal, layouts.horizontal)
 
-                if !usesFullScreenDesign {
-                    centerControls(size: geo.size)
+                if showsMiddleButtons {
+                    inMiddleOfPicture(centerControls(size: geo.size))
                         .opacity(showControls ? 1 : 0)
                         .scaleEffect(showControls ? 1 : 0.96)
                 }
@@ -1652,6 +1656,7 @@ struct PlayerView: View {
             onBackward: { skip(by: -Double(skipShort)); scheduleHide() },
             onPlayPause: { togglePlayPause() },
             onForward: { skip(by: Double(skipShort)); scheduleHide() },
+            buttonsInMiddle: showsMiddleButtons,
             qualityLabel: hlsQualities.first { $0.bandwidth == selectedQualityBandwidth }?.label,
             onTitle: castManager.isConnected ? nil : toggleVideoInfo
         )
@@ -1700,6 +1705,19 @@ struct PlayerView: View {
             showsSkipButtons: pictureInPictureFit(size)?.skipButtons ?? true
         )
         .buttonStyle(PressStyle(scale: 0.94))
+    }
+
+    /// The new player's picture isn't always in the middle of the screen: ``UprightLift``.
+    @ViewBuilder
+    private func inMiddleOfPicture(_ button: some View) -> some View {
+        if usesFullScreenDesign {
+            button
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .modifier(UprightLift(isOn: liftsPicture))
+                .ignoresSafeArea()
+        } else {
+            button
+        }
     }
 
     @ViewBuilder
